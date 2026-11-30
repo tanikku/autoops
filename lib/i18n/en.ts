@@ -1823,6 +1823,41 @@ Notes for the report:
     "Notify when {product} can be bought normally, not as a pre-order. Pre-orders opening alone is not notified.",
   "template.restock.condition.preorderIncluded": " Becoming available to pre-order also counts.",
 
+  "preview.title": "Check the page",
+  "preview.description":
+    "Fetches this address once, before you save, and shows the text Koqentra can read from it. Optional.",
+  "preview.notJudged":
+    "This only shows what could be read. It does not check your condition, availability or stock, and a page read now may not read the same way later.",
+  "preview.button": "Check the page",
+  "preview.checking": "Checking…",
+  "preview.idle": "Not checked yet.",
+  "preview.fetched": "The page was fetched.",
+  "preview.termsMissing": "The page was fetched, but some of the words you entered were not found in its text.",
+  "preview.termsMissingHint":
+    "Text shown by JavaScript, inside images, or only after signing in cannot be read. The page may also write it differently.",
+  "preview.empty":
+    "The page was fetched, but it had no readable text. It may be built by JavaScript, which Koqentra does not run.",
+  "preview.excerptLabel": "Readable text (beginning)",
+  "preview.truncated": "Only the beginning is shown.",
+  "preview.termsLabel": "Words you entered",
+  "preview.termFound": "Found",
+  "preview.termMissing": "Not found",
+  "preview.failed": "The page could not be fetched.",
+  "preview.error.invalid-url": "This address cannot be checked. Enter a full http:// or https:// address.",
+  "preview.error.blocked-address": "This address points somewhere Koqentra does not connect to.",
+  "preview.error.unreachable": "The site could not be reached. Check the address.",
+  "preview.error.timeout": "The page did not arrive in time.",
+  "preview.error.http-error":
+    "The site answered with an error. The page may need signing in, or the site may refuse automated access.",
+  "preview.error.redirect": "The page redirected too many times, or to an insecure address.",
+  "preview.error.too-large": "The page is larger than Koqentra reads.",
+  "preview.error.unsupported-content": "This is not a web page Koqentra can read (for example a PDF or an image).",
+  "preview.error.unreadable": "The page's text could not be read.",
+  "preview.error.unknown": "Something went wrong while checking. Try again later.",
+  "preview.limited.quota": "You have checked many pages in the last hour. Try again later.",
+  "preview.limited.throttled": "This site was checked very recently. Wait a moment and try again.",
+  "preview.limited.busy": "A check is already in progress. Wait for it to finish.",
+  "preview.stale": "The address or words changed after the check. Check again to see the current page.",
 } as const;
 
 /**

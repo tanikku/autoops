@@ -513,6 +513,7 @@ export function RoutineForm({
           language={language}
           emailEntitlement={emailEntitlement}
           websiteUrlNote={t(language, "worker.create.websiteFirstRunNote")}
+          pagePreview
         />
 
         <div className="flex gap-2">

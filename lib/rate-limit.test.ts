@@ -36,12 +36,16 @@ const {
   consumeCreatorAnalysisQuota,
   consumeDiscoveryRunQuota,
   consumeManualRunQuota,
+  consumeWebsitePreviewQuota,
   CREATOR_ANALYSIS_LIMIT,
   CREATOR_ANALYSIS_SCOPE,
   CREATOR_ANALYSIS_WINDOW_MS,
   MANUAL_RUN_LIMIT,
   MANUAL_RUN_SCOPE,
   MANUAL_RUN_WINDOW_MS,
+  WEBSITE_PREVIEW_LIMIT,
+  WEBSITE_PREVIEW_SCOPE,
+  WEBSITE_PREVIEW_WINDOW_MS,
 } = rateLimit;
 
 const NOW = new Date("2026-08-28T12:00:00.000Z");
@@ -293,8 +297,19 @@ describe("the allowances", () => {
     expect(CREATOR_ANALYSIS_LIMIT).toBeLessThan(MANUAL_RUN_LIMIT);
   });
 
+  it("gives page checks their own allowance, apart from runs and drafts", () => {
+    expect(WEBSITE_PREVIEW_LIMIT).toBe(20);
+    expect(WEBSITE_PREVIEW_WINDOW_MS).toBe(3_600_000);
+    expect(WEBSITE_PREVIEW_SCOPE).toBe("website-preview");
+  });
+
   it("gives each allowance a scope of its own", () => {
-    const scopes = [AI_DRAFT_SCOPE, MANUAL_RUN_SCOPE, CREATOR_ANALYSIS_SCOPE];
+    const scopes = [
+      AI_DRAFT_SCOPE,
+      MANUAL_RUN_SCOPE,
+      CREATOR_ANALYSIS_SCOPE,
+      WEBSITE_PREVIEW_SCOPE,
+    ];
 
     expect(new Set(scopes).size).toBe(scopes.length);
   });
@@ -315,7 +330,9 @@ describe("the allowances", () => {
       "consumeCreatorAnalysisQuota",
       "consumeDiscoveryRunQuota",
       "consumeManualRunQuota",
+      "consumeWebsitePreviewQuota",
     ]);
+    expect(consumeWebsitePreviewQuota.length).toBeLessThanOrEqual(2);
     expect(consumeManualRunQuota.length).toBeLessThanOrEqual(2);
     expect(consumeCreatorAnalysisQuota.length).toBeLessThanOrEqual(2);
     expect(consumeDiscoveryRunQuota.length).toBeLessThanOrEqual(2);
@@ -501,6 +518,55 @@ describe("the scopes do not meet", () => {
  * two — re-testing every branch of it here would be testing the same code a
  * third time and calling it coverage.
  */
+/**
+ * Page checks: the same function underneath, so what is fixed here is that
+ * this allowance names its own scope and limit, and spends nothing else's.
+ */
+describe("consumeWebsitePreviewQuota", () => {
+  it("counts inside its own scope, with the limit in the write", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+
+    expect(await consumeWebsitePreviewQuota(USER, NOW)).toBe(true);
+
+    const { where, data } = updateCall(1);
+    expect(where.scope).toBe("website-preview");
+    expect(where.count).toEqual({ lt: WEBSITE_PREVIEW_LIMIT });
+    expect(data).toEqual({ count: { increment: 1 } });
+  });
+
+  it("refuses once the hour's checks are spent", async () => {
+    updateMany.mockResolvedValue({ count: 0 });
+    findUnique.mockResolvedValue({ id: "bucket-1" });
+
+    expect(await consumeWebsitePreviewQuota(USER, NOW)).toBe(false);
+  });
+
+  it("opens the account's first window at one", async () => {
+    updateMany.mockResolvedValue({ count: 0 });
+    findUnique.mockResolvedValue(null);
+    create.mockResolvedValue({ id: "bucket-1" });
+
+    expect(await consumeWebsitePreviewQuota(USER, NOW)).toBe(true);
+    expect(create.mock.calls[0][0].data).toEqual({
+      userId: USER,
+      scope: "website-preview",
+      windowStartedAt: NOW,
+      count: 1,
+    });
+  });
+
+  it("never touches the manual-run or draft rows", async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await consumeWebsitePreviewQuota(USER, NOW);
+
+    for (const [args] of updateMany.mock.calls) {
+      expect(args.where.scope).not.toBe(MANUAL_RUN_SCOPE);
+      expect(args.where.scope).not.toBe(AI_DRAFT_SCOPE);
+    }
+  });
+});
+
 describe("consumeCreatorAnalysisQuota — a live window", () => {
   it("allows the fifth reading of the hour", async () => {
     updateMany.mockResolvedValue({ count: 1 });
