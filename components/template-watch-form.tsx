@@ -8,6 +8,7 @@ import {
   type CreateRoutineState,
 } from "@/app/dashboard/new/actions";
 import { useActionResult } from "@/components/notification/use-action-result";
+import { PagePreview } from "@/components/page-preview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,6 +41,16 @@ const selectClassName =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
 const DEFAULT_RUN_AT = "09:00";
+
+/**
+ * Which answers a page check looks for in the page's text.
+ *
+ * **Words only.** A stay date is not looked for: pages write dates in too many
+ * ways for an exact match to mean anything, and a miss would read as a problem
+ * with the page.
+ */
+const HOTEL_PREVIEW_TERMS = ["room"] as const;
+const RESTOCK_PREVIEW_TERMS = ["product", "variant"] as const;
 
 const copy: Record<
   WatchTemplateId,
@@ -245,6 +256,13 @@ export function TemplateWatchForm({
           </div>
         </>
       )}
+
+      {/* After the words it looks for, so it is pressed once they are typed. */}
+      <PagePreview
+        language={language}
+        urlField="websiteUrl"
+        termFields={hotel ? HOTEL_PREVIEW_TERMS : RESTOCK_PREVIEW_TERMS}
+      />
 
       <div className="grid gap-2">
         <Label htmlFor="notes">{t(language, "template.field.notes")}</Label>

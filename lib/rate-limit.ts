@@ -137,6 +137,24 @@ export const CREATOR_ANALYSIS_WINDOW_MS = 60 * 60 * 1000;
 /** Which allowance the Creator-analysis rows belong to. */
 export const CREATOR_ANALYSIS_SCOPE = "creator-analysis";
 
+/**
+ * How many page checks one account may ask for inside a window.
+ *
+ * **Its own allowance, so checking a page costs nothing else.** A check fetches
+ * somebody else's page once and calls no model; spending a manual run or an AI
+ * draft on it would make looking before saving cost the thing it is meant to
+ * save. Twenty an hour is enough to try a handful of addresses for each worker
+ * being set up, and not enough to use Koqentra as a general-purpose fetcher.
+ * The per-host spacing in `lib/website-throttle.ts` still applies on top.
+ */
+export const WEBSITE_PREVIEW_LIMIT = 20;
+
+/** How long a page-check window lasts. An hour, and its own constant. */
+export const WEBSITE_PREVIEW_WINDOW_MS = 60 * 60 * 1000;
+
+/** Which allowance the page-check rows belong to. */
+export const WEBSITE_PREVIEW_SCOPE = "website-preview";
+
 /** Prisma's code for a unique constraint that would have been broken. */
 const UNIQUE_VIOLATION = "P2002";
 
@@ -392,6 +410,29 @@ export async function consumeCreatorAnalysisQuota(
     CREATOR_ANALYSIS_SCOPE,
     CREATOR_ANALYSIS_LIMIT,
     CREATOR_ANALYSIS_WINDOW_MS,
+    now,
+  );
+}
+
+/**
+ * Spends one page check from this account's allowance.
+ *
+ * **Counted before the page is fetched, and never given back** — the contract
+ * every allowance here keeps. A check that then fails at the site has still
+ * asked somebody else's server for a page.
+ *
+ * @returns `true` when the check may go ahead, `false` when the allowance is
+ *   spent. A database failure throws, because it is neither.
+ */
+export async function consumeWebsitePreviewQuota(
+  userId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  return consumeFixedWindowQuota(
+    userId,
+    WEBSITE_PREVIEW_SCOPE,
+    WEBSITE_PREVIEW_LIMIT,
+    WEBSITE_PREVIEW_WINDOW_MS,
     now,
   );
 }

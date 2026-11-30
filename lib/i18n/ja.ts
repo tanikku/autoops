@@ -1051,4 +1051,39 @@ export const ja: Record<TranslationKey, string> = {
     "{product}が、予約販売ではなく通常購入できる状態になったら通知する。予約受付の開始だけでは通知しない。",
   "template.restock.condition.preorderIncluded": "予約注文できる状態になった場合も通知する。",
 
+  "preview.title": "ページを確認",
+  "preview.description":
+    "保存する前に、このURLのページを1回取得して、Koqentraが読み取れる文字を表示します。確認は任意です。",
+  "preview.notJudged":
+    "読み取れた内容を表示するだけです。条件・空室・在庫の判定は行っていません。また、今読み取れたページが今後も同じように読み取れるとは限りません。",
+  "preview.button": "ページを確認する",
+  "preview.checking": "確認中…",
+  "preview.idle": "まだ確認していません。",
+  "preview.fetched": "ページを取得できました。",
+  "preview.termsMissing": "ページは取得できましたが、入力した文字の一部が本文に見つかりませんでした。",
+  "preview.termsMissingHint":
+    "JavaScriptで表示される文字、画像の中の文字、ログイン後にだけ表示される文字は読み取れません。ページ上で別の書き方をしている可能性もあります。",
+  "preview.empty":
+    "ページは取得できましたが、読み取れる文字がありませんでした。JavaScriptで表示されるページの可能性があります（KoqentraはJavaScriptを実行しません）。",
+  "preview.excerptLabel": "読み取れた文字（先頭部分）",
+  "preview.truncated": "先頭部分だけを表示しています。",
+  "preview.termsLabel": "入力した文字",
+  "preview.termFound": "見つかりました",
+  "preview.termMissing": "見つかりません",
+  "preview.failed": "ページを取得できませんでした。",
+  "preview.error.invalid-url": "このURLは確認できません。http:// または https:// から始まるURLを入力してください。",
+  "preview.error.blocked-address": "このURLは、Koqentraが接続しない宛先を指しています。",
+  "preview.error.unreachable": "サイトに接続できませんでした。URLを確認してください。",
+  "preview.error.timeout": "時間内にページを取得できませんでした。",
+  "preview.error.http-error":
+    "サイトがエラーを返しました。ログインが必要なページか、自動でのアクセスが制限されている可能性があります。",
+  "preview.error.redirect": "転送が多すぎるか、安全でないURLへ転送されました。",
+  "preview.error.too-large": "ページが大きすぎるため、Koqentraでは読み取れません。",
+  "preview.error.unsupported-content": "PDFや画像など、Koqentraが読み取れない形式です。",
+  "preview.error.unreadable": "ページの文字を読み取れませんでした。",
+  "preview.error.unknown": "確認中に問題が発生しました。時間をおいて再度お試しください。",
+  "preview.limited.quota": "直近1時間の確認回数が上限に達しました。時間をおいて再度お試しください。",
+  "preview.limited.throttled": "このサイトは少し前に確認したばかりです。少し待ってから再度お試しください。",
+  "preview.limited.busy": "確認中です。終わるまでお待ちください。",
+  "preview.stale": "確認後にURLまたは文字が変更されました。現在の内容を見るには、もう一度確認してください。",
 };

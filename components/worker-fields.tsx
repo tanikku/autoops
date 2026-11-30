@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PagePreview } from "@/components/page-preview";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -339,6 +340,7 @@ export function WorkerFields({
   language,
   emailEntitlement,
   trackEmailIntent = false,
+  pagePreview = false,
 }: {
   values: WorkerFieldValues;
   errors?: WorkerFieldErrors;
@@ -402,6 +404,11 @@ export function WorkerFields({
    * carries the value it was first opened with, not what was submitted.
    */
   trackEmailIntent?: boolean;
+  /**
+   * Whether to offer checking the address before saving. The hire form sets
+   * it; the edit form leaves it off, so editing renders exactly as before.
+   */
+  pagePreview?: boolean;
 }) {
   // The only controlled field, and only because another one depends on it: a
   // time of day is meaningless for a manual worker, so the select has to be
@@ -456,6 +463,10 @@ export function WorkerFields({
 
       {website && websiteUrlNote ? (
         <p className="-mt-4 text-xs text-muted-foreground">{websiteUrlNote}</p>
+      ) : null}
+
+      {website && pagePreview ? (
+        <PagePreview language={language} urlField="websiteUrl" />
       ) : null}
 
       {/* **Where a discovery worker looks is not asked.** One provider exists,
