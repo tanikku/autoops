@@ -220,3 +220,57 @@ describe("latestExecution", () => {
     expect(latestExecution(summaries)).toEqual(NOW);
   });
 });
+
+/**
+ * An owed initial condition check whose slot has just passed is waiting for the
+ * next cron tick, not overdue — for the grace and no longer. Every other worker
+ * is overdue exactly as before.
+ */
+describe("summarizeWorkers — an owed initial check", () => {
+  const MIN = 60 * 1000;
+  const owedAt = (since: Date) => new Map([["worker-1", since]]);
+  const justNow = new Date(NOW.getTime() - 2 * MIN);
+
+  it("is not overdue while it waits within the grace", () => {
+    const overview = summarizeWorkers(
+      [worker({ nextRunAt: justNow, updatedAt: justNow })],
+      null,
+      NOW,
+      owedAt(justNow),
+    );
+
+    expect(overview.nextScheduledRunOverdue).toBe(false);
+  });
+
+  it("is overdue once the grace has run out", () => {
+    const longAgo = new Date(NOW.getTime() - 10 * MIN);
+    const overview = summarizeWorkers(
+      [worker({ nextRunAt: longAgo, updatedAt: longAgo })],
+      null,
+      NOW,
+      owedAt(longAgo),
+    );
+
+    expect(overview.nextScheduledRunOverdue).toBe(true);
+  });
+
+  it("does not hide another worker that is overdue", () => {
+    const overview = summarizeWorkers(
+      [
+        worker({ nextRunAt: justNow, updatedAt: justNow }),
+        worker({ id: "worker-2", nextRunAt: PAST }),
+      ],
+      null,
+      NOW,
+      owedAt(justNow),
+    );
+
+    expect(overview.nextScheduledRunOverdue).toBe(true);
+  });
+
+  it("changes nothing for a worker that owes no check", () => {
+    const overview = summarizeWorkers([worker({ nextRunAt: justNow, updatedAt: justNow })], null, NOW);
+
+    expect(overview.nextScheduledRunOverdue).toBe(true);
+  });
+});

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   routineFindFirst: vi.fn(),
   sourceFindFirst: vi.fn(),
   sourceUpsert: vi.fn(),
+  sourceFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -32,11 +33,18 @@ vi.mock("@/lib/prisma", () => ({
     websiteSource: {
       findFirst: mocks.sourceFindFirst,
       upsert: mocks.sourceUpsert,
+      findMany: mocks.sourceFindMany,
     },
   },
 }));
 
-const { getWebsiteSource, saveWebsiteSource } = await import(
+const {
+  getWebsiteSource,
+  saveWebsiteSource,
+  recordConditionJudgement,
+  resetConditionCheck,
+  listOwedInitialChecks,
+} = await import(
   "@/lib/website-sources"
 );
 
@@ -46,6 +54,10 @@ const SOURCE_ROW = {
   id: "source-1",
   routineId: "worker-1",
   url: "https://example.com/",
+  // A source on the old behaviour: the initial-check columns are null.
+  conditionCheckState: null,
+  conditionCheckedHash: null,
+  conditionCheckedAt: null,
   createdAt: NOW,
   updatedAt: NOW,
 };
@@ -161,5 +173,79 @@ describe("saving the page a worker watches", () => {
     await saveWebsiteSource("worker-1", "user-1", "http://localhost/");
 
     expect(mocks.sourceUpsert).toHaveBeenCalled();
+  });
+});
+
+describe("the initial condition check's writes", () => {
+  const VERSION = new Date("2026-12-01T00:00:00.000Z");
+
+  it("writes a judgement only onto the source as it was read: address, state, hash, condition and version", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+
+    const written = await recordConditionJudgement(
+      { websiteSource: { updateMany } } as never,
+      {
+        sourceId: "source-1",
+        expected: { url: "https://example.com/", state: "pending", hash: null, targetCondition: "c", version: VERSION },
+        next: { state: "resolved", hash: "h2", at: VERSION },
+      },
+    );
+
+    expect(written).toBe(true);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "source-1",
+        url: "https://example.com/",
+        conditionCheckState: "pending",
+        conditionCheckedHash: null,
+        updatedAt: VERSION,
+        routine: { is: { targetCondition: "c" } },
+      },
+      data: { conditionCheckState: "resolved", conditionCheckedHash: "h2", conditionCheckedAt: VERSION },
+    });
+  });
+
+  it("answers false when the source has moved on", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+
+    expect(
+      await recordConditionJudgement({ websiteSource: { updateMany } } as never, {
+        sourceId: "source-1",
+        expected: { url: "u", state: "unknown", hash: "h1", targetCondition: "c", version: VERSION },
+        next: { state: "unknown", hash: "h2", at: VERSION },
+      }),
+    ).toBe(false);
+  });
+
+  it("a reset touches only a source already on the check", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+
+    await resetConditionCheck("source-1", { websiteSource: { updateMany } } as never);
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "source-1", conditionCheckState: { not: null } },
+      data: { conditionCheckState: "pending", conditionCheckedHash: null, conditionCheckedAt: null },
+    });
+  });
+
+  it("lists the owner's owed checks that still have a condition, by worker", async () => {
+    mocks.sourceFindMany.mockResolvedValue([{ routineId: "worker-1", updatedAt: VERSION }]);
+
+    const owed = await listOwedInitialChecks("user-1");
+
+    expect(mocks.sourceFindMany).toHaveBeenCalledWith({
+      where: {
+        conditionCheckState: "pending",
+        routine: { is: { userId: "user-1", targetCondition: { not: null } } },
+      },
+      select: { routineId: true, updatedAt: true },
+    });
+    expect(owed).toEqual(new Map([["worker-1", VERSION]]));
+  });
+
+  it("passes a stored state through as it is, so that nonsense is not read as null", async () => {
+    mocks.sourceFindFirst.mockResolvedValue({ ...SOURCE_ROW, conditionCheckState: "checking" });
+
+    expect((await getWebsiteSource("worker-1", "user-1"))?.conditionCheckState).toBe("checking");
   });
 });

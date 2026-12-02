@@ -389,8 +389,9 @@ Look for this line, one per message that was not sent:
 
 **No line at all means nothing was attempted.** Either the Worker does not have
 notifications on, or the run was one that does not send: a website check that
-found nothing, a first check, or a fetch Koqentra declined because it had asked
-that host a moment ago.
+found nothing, a first check that did not find the condition met (or had no
+condition), a run that skipped asking again about an undecided condition, or a
+fetch Koqentra declined because it had asked that host a moment ago.
 
 **Nothing here changes a run.** A message that could not be sent leaves the
 run's status, its result and its schedule exactly as they were, and there is no

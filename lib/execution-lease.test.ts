@@ -15,15 +15,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * cannot both be told they acquired it.
  */
 
-const { updateMany } = vi.hoisted(() => ({ updateMany: vi.fn() }));
+const { updateMany, count } = vi.hoisted(() => ({ updateMany: vi.fn(), count: vi.fn() }));
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { routine: { updateMany } },
+  prisma: { routine: { updateMany, count } },
 }));
 
 const {
   acquireExecutionLease,
+  confirmExecutionLease,
   EXECUTION_LEASE_MS,
+  holdsExecutionLease,
   releaseExecutionLease,
 } = await import("@/lib/execution-lease");
 
@@ -37,6 +39,7 @@ function lastCall() {
 
 beforeEach(() => {
   updateMany.mockReset();
+  count.mockReset();
 });
 
 describe("EXECUTION_LEASE_MS", () => {
@@ -193,5 +196,102 @@ describe("releaseExecutionLease", () => {
     updateMany.mockRejectedValue(new Error("down"));
 
     expect(await releaseExecutionLease(ROUTINE, "token-a")).toBe("failed");
+  });
+});
+
+describe("holdsExecutionLease", () => {
+  it("asks for this token and a lease that has not lapsed, by the clock now", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    count.mockResolvedValue(1);
+
+    expect(await holdsExecutionLease(ROUTINE, "token-a")).toBe(true);
+    expect(count.mock.calls[0][0]).toEqual({
+      where: { id: ROUTINE, executionOwner: "token-a", executionLeaseUntil: { gt: NOW } },
+    });
+    vi.useRealTimers();
+  });
+
+  it("is false when another token holds it, or it has lapsed", async () => {
+    count.mockResolvedValue(0);
+
+    expect(await holdsExecutionLease(ROUTINE, "token-a")).toBe(false);
+  });
+});
+
+/**
+ * Inside a transaction. The row lock and the re-read after a wait are
+ * PostgreSQL's; they are exercised against a real database in
+ * `integration/initial-condition.integration.ts`. Here: which row, which
+ * condition, and that the time is read after the lock is held.
+ */
+describe("confirmExecutionLease", () => {
+  const tx = (until: Date | null, matched = 1) => {
+    const order: string[] = [];
+    return {
+      order,
+      client: {
+        routine: {
+          updateMany: vi.fn(async () => {
+            order.push("lock");
+            return { count: matched };
+          }),
+          findUnique: vi.fn(async () => {
+            order.push("read");
+            return { executionLeaseUntil: until };
+          }),
+        },
+      },
+    };
+  };
+
+  it("locks the row by writing this token back, and only this token's row", async () => {
+    const t = tx(new Date(Date.now() + 60_000));
+
+    expect(await confirmExecutionLease(t.client as never, ROUTINE, "token-a")).toBe(true);
+    expect(t.client.routine.updateMany).toHaveBeenCalledWith({
+      where: { id: ROUTINE, executionOwner: "token-a" },
+      data: { executionOwner: "token-a" },
+    });
+    expect(t.order).toEqual(["lock", "read"]);
+  });
+
+  it("is false when another run holds the lease, and reads nothing further", async () => {
+    const t = tx(new Date(Date.now() + 60_000), 0);
+
+    expect(await confirmExecutionLease(t.client as never, ROUTINE, "token-a")).toBe(false);
+    expect(t.client.routine.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("is false when the owner still matches but the lease has lapsed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const lapsed = tx(new Date(NOW.getTime() - 1));
+    const exact = tx(NOW);
+    const live = tx(new Date(NOW.getTime() + 1));
+
+    expect(await confirmExecutionLease(lapsed.client as never, ROUTINE, "token-a")).toBe(false);
+    expect(await confirmExecutionLease(exact.client as never, ROUTINE, "token-a")).toBe(false);
+    expect(await confirmExecutionLease(live.client as never, ROUTINE, "token-a")).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("reads the time after the lock is held, not before", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const until = new Date(NOW.getTime() + 1000);
+    const client = {
+      routine: {
+        // The wait for the lock outlasts the lease.
+        updateMany: vi.fn(async () => {
+          vi.setSystemTime(new Date(NOW.getTime() + 5000));
+          return { count: 1 };
+        }),
+        findUnique: vi.fn(async () => ({ executionLeaseUntil: until })),
+      },
+    };
+
+    expect(await confirmExecutionLease(client as never, ROUTINE, "token-a")).toBe(false);
+    vi.useRealTimers();
   });
 });

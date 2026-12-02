@@ -23,6 +23,7 @@ import {
   planEmailSelection,
 } from "@/lib/notification-worker";
 import { createRoutine } from "@/lib/routines";
+import { immediateCheckSlot, startsWithConditionCheck } from "@/lib/condition-check";
 import { calculateNextRunAt } from "@/lib/schedule";
 import {
   claimWorkerCreation,
@@ -374,6 +375,24 @@ async function createWorker(
   const runAtDay = frequency === "monthly" ? input.runAtDay : null;
   const timezone = await getUserTimezone(provisionedUserId);
 
+  // **Whether this hire owes an initial condition check.** Decided from what is
+  // being saved, never from a date: a website worker with a condition does; every
+  // other worker is hired on the old behaviour. See `lib/condition-check.ts`.
+  const targetCondition = targetConditionFor(kind, input.targetCondition);
+  const conditionCheck = startsWithConditionCheck({ kind, targetCondition });
+  // Switched on now, a worker that owes a check is due on the next cron tick,
+  // **at a slot whose claim leads to exactly the ordinary one** — so the check
+  // runs first and the schedule is the one it would have had anyway. A draft
+  // keeps its ordinary slot and is not run until it is switched on; a manual
+  // worker has none. See `immediateCheckSlot`.
+  const schedule = { frequency, runAtMinutes, runAtWeekday, runAtDay, timezone };
+  const hiredAt = new Date();
+  const ordinarySlot = calculateNextRunAt(schedule, hiredAt);
+  const initialSlot =
+    status === "active" && conditionCheck
+      ? immediateCheckSlot({ schedule, ordinary: ordinarySlot, now: hiredAt })
+      : null;
+
   const routine: CreateRoutineInput = {
     name: input.name,
     description: input.description,
@@ -388,16 +407,10 @@ async function createWorker(
     // where**: the recipient is this account, read from its own row when a run
     // finishes, and nothing in the submission can name anybody.
     emailNotificationsEnabled: input.emailNotificationsEnabled,
-    targetCondition: targetConditionFor(kind, input.targetCondition),
+    targetCondition,
     // Only a compiled template has an origin, and only from the allowlist.
     ...(template ? { templateId: template.templateId } : {}),
-    nextRunAt: calculateNextRunAt({
-      frequency,
-      runAtMinutes,
-      runAtWeekday,
-      runAtDay,
-      timezone,
-    }),
+    nextRunAt: initialSlot ?? ordinarySlot,
   };
 
   // **What the account is allowed, decided in the same transaction as the
@@ -558,7 +571,7 @@ async function createWorker(
           routineId: created.id,
           plan: emailPlan,
         });
-        await createWebsiteSource(created.id, websiteUrl, tx);
+        await createWebsiteSource(created.id, websiteUrl, tx, { conditionCheck });
       });
     }
   } catch (error) {

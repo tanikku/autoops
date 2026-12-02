@@ -29,7 +29,12 @@ import {
 import type { DiscoveryCandidate } from "@/lib/discovery/types";
 import {
   acquireExecutionLease,
+  confirmExecutionLease,
+  EXECUTION_LEASE_LOST_MESSAGE,
+  ExecutionLeaseLostError,
   ExecutionSuppressedError,
+  holdsExecutionLease,
+  isExecutionLeaseLost,
   releaseExecutionLease,
 } from "@/lib/execution-lease";
 import {
@@ -49,6 +54,7 @@ import { fetchWatchedPage } from "@/lib/watcher/fetch";
 import { normalizeWebsiteContent } from "@/lib/watcher/normalize";
 import {
   buildWebsiteChangeRequest,
+  buildWebsiteInitialRequest,
   buildWebsiteTargetRequest,
   MAX_WEBSITE_AI_REQUEST_CHARS,
   websiteRequestSize,
@@ -72,11 +78,26 @@ import {
 } from "@/lib/website-snapshots";
 import {
   WEBSITE_BASELINE_OUTPUT,
+  WEBSITE_CONDITION_UNKNOWN_SAME_TEXT_OUTPUT,
+  WEBSITE_CONDITION_UNKNOWN_TOO_SOON_OUTPUT,
   WEBSITE_NOT_TARGET_OUTPUT,
   WEBSITE_UNCHANGED_OUTPUT,
 } from "@/lib/run-display";
 import { monitoredPageLink } from "@/lib/watcher/monitored-link";
-import { getWebsiteSource } from "@/lib/website-sources";
+import { getWebsiteSource, recordConditionJudgement } from "@/lib/website-sources";
+import {
+  type ConditionCheckState,
+  type ConditionState,
+  planConditionCheck,
+  type StoredConditionCheck,
+  readStoredConditionCheck,
+  readConditionState,
+  stateAfterJudgement,
+} from "@/lib/condition-check";
+import {
+  isInvalidWebsiteInitialDecision,
+  parseWebsiteInitialDecision,
+} from "@/lib/watcher/initial-decision";
 import { acquireWebsiteDomainThrottle } from "@/lib/website-throttle";
 import {
   isRoutineKind,
@@ -194,6 +215,7 @@ function toRun(record: RunRecord): RunHistory {
     finishedAt: record.finishedAt,
     output: record.output,
     errorMessage: record.errorMessage,
+    conditionState: readConditionState(record.conditionState),
   };
 }
 
@@ -733,6 +755,7 @@ export async function runRoutine(routineId: string): Promise<RunHistory> {
           routine.prompt,
           // Absent reads as none: a worker as website workers always were.
           routine.targetCondition ?? null,
+          lease.token,
         );
         break;
       case "discovery":
@@ -763,6 +786,12 @@ export async function runRoutine(routineId: string): Promise<RunHistory> {
   // It is `failed` only because a run has no other way to finish; nothing went
   // wrong, and the next scheduled run tries again on its own cadence.
   if (allowanceRefusalOfRun(outcome.run) !== null) {
+    outcome = { ...outcome, notification: null };
+  }
+
+  // **Nor is a run that outlived its lease.** Another run holds the worker, or
+  // will; this one only recorded that it kept nothing. See `runFinalization`.
+  if (outcome.run.status === "failed" && outcome.run.errorMessage === EXECUTION_LEASE_LOST_MESSAGE) {
     outcome = { ...outcome, notification: null };
   }
 
@@ -801,7 +830,8 @@ export async function runRoutine(routineId: string): Promise<RunHistory> {
     // answering null, or throwing, leaves a notification with no watched-page
     // action rather than no notification.
     const sourceUrl =
-      outcome.notification === "website-changed"
+      outcome.notification === "website-changed" ||
+      outcome.notification === "website-condition-met"
         ? await websiteSourceUrlForNotification(routineId, routine.userId)
         : null;
 
@@ -1257,6 +1287,14 @@ const NO_WEBSITE_CONFIGURED = "This worker has no website address to watch.";
 const STATE_CHANGED_DURING_RUN = "Website state changed during execution.";
 
 /**
+ * A stored condition-check state this version did not write, or one that
+ * contradicts itself. The run stops before the model, the baseline or any email
+ * about a match; the value is left exactly as it is for somebody to look at.
+ */
+const CONDITION_CHECK_STATE_INVALID =
+  "This worker's condition check state could not be read.";
+
+/**
  * A website worker's execution, once the right to run it is held.
  *
  * ```
@@ -1278,6 +1316,8 @@ async function executeWebsite(
   userId: string,
   routinePrompt: string,
   targetCondition: string | null,
+  /** Checked by the initial condition check only; no other path reads it. */
+  leaseToken: string,
 ): Promise<ExecutionOutcome> {
   // A row first, for the same reason a prompt worker gets one: an attempt that
   // reached execution is an attempt, however it turns out. One run, one row.
@@ -1286,18 +1326,46 @@ async function executeWebsite(
   });
 
   let inspection: WebsiteInspection;
+  // Read once, before the fetch: its condition state and hash are what any
+  // initial judgement below is written against.
+  let source: NonNullable<Awaited<ReturnType<typeof getWebsiteSource>>>;
+  let stored: StoredConditionCheck;
 
   try {
     // Scoped to the owner, through the routine — a source has no owner column
     // of its own, and this is the only thing that says who it belongs to.
-    const source = await getWebsiteSource(routineId, userId);
-    if (source === null) {
+    const found = await getWebsiteSource(routineId, userId);
+    if (found === null) {
       // **Not a fallback to running the prompt.** A website worker with no
       // address configured has nothing to do, and doing something else instead
       // would answer a question nobody asked.
       console.error("[worker] website run has no source configured", routineId);
       return {
         run: await recordFailure(run.id, NO_WEBSITE_CONFIGURED),
+        notification: "failed",
+      };
+    }
+
+    source = found;
+
+    // **Null and nonsense are read apart, and before the page is fetched.** A
+    // null state is the old behaviour; a value this version did not write, or a
+    // state missing what it must carry, is neither the old behaviour nor a
+    // judgement — the run stops before the fetch, the model, the baseline or any
+    // email about a match, and the value is left as it is for somebody to see.
+    stored = readStoredConditionCheck({
+      state: source.conditionCheckState,
+      hash: source.conditionCheckedHash,
+      at: source.conditionCheckedAt,
+    });
+    if (stored.kind === "invalid") {
+      console.error(
+        "[worker] condition check state cannot be read — reason=" + stored.reason,
+        routineId,
+        source.id,
+      );
+      return {
+        run: await recordFailure(run.id, CONDITION_CHECK_STATE_INVALID),
         notification: "failed",
       };
     }
@@ -1327,6 +1395,60 @@ async function executeWebsite(
       run: failed,
       notification:
         isWatcherError(error) && error.kind === THROTTLED ? null : "failed",
+    };
+  }
+
+  // **The initial condition check comes first, and only for the workers that owe
+  // one.** Everything else — a worker with no condition, one on the old
+  // behaviour, one whose initial question is answered — takes the path below,
+  // unchanged. See `lib/condition-check.ts`.
+  const plan = planConditionCheck({
+    stored,
+    targetCondition,
+    currentHash: inspection.current.contentHash,
+    now: new Date(),
+  });
+
+  // Already stopped above; kept so that an unreadable state can never fall
+  // through to the old behaviour below.
+  if (plan.kind === "invalid") {
+    return {
+      run: await recordFailure(run.id, CONDITION_CHECK_STATE_INVALID),
+      notification: "failed",
+    };
+  }
+
+  if (plan.kind === "judge" && targetCondition !== null && stored.kind === "tracked") {
+    return processInitialCondition(routineId, userId, run.id, routinePrompt, {
+      source: {
+        id: source.id,
+        url: source.url,
+        state: stored.state,
+        hash: stored.hash,
+        version: source.updatedAt,
+      },
+      targetCondition,
+      inspection,
+      leaseToken,
+    });
+  }
+
+  if (plan.kind === "skip-same-text" || plan.kind === "skip-too-soon") {
+    // Undecided before, and not judged again now: the text is the text that was
+    // judged, or the last judgement is too recent. **Nothing about the check is
+    // written** — not its state, not the judged hash, not its time — and nothing
+    // is spent. The baseline is only marked as looked at: a change seen here has
+    // not been dealt with, exactly as the change path leaves a change it could
+    // not process (`finalizeChecked`).
+    return {
+      run: await finalizeChecked(routineId, run.id, inspection.websiteSourceId, inspection.baseline, {
+        status: "completed",
+        output:
+          plan.kind === "skip-same-text"
+            ? WEBSITE_CONDITION_UNKNOWN_SAME_TEXT_OUTPUT
+            : WEBSITE_CONDITION_UNKNOWN_TOO_SOON_OUTPUT,
+      }, leaseToken),
+      notification: null,
     };
   }
 
@@ -1521,6 +1643,209 @@ async function processWebsiteChange(
  * a transition from a baseline that no longer exists, so keeping it would mean
  * a run whose output is about something that did not happen from here.
  */
+/**
+ * An initial condition check: the page as it is now, judged against the owner's
+ * condition — for a worker hired after the check existed that still owes one.
+ *
+ * ```
+ * can we? → reserve one unit → ask once → read the answer → write it, atomically
+ * ```
+ *
+ * **Every failure leaves the check owed and the page untouched.** No judgement,
+ * no baseline move, no state change: the next run asks again. That retry spends
+ * AI processing again, exactly as a change that could not be described does.
+ *
+ * **One write, guarded by everything the judgement depended on.** The source's
+ * address, its state and hash as read before the fetch, and the worker's
+ * condition text are all in the `WHERE` (`recordConditionJudgement`). An edit
+ * that changed any of them while the model was being asked makes the write match
+ * nothing, and the whole finalisation — baseline, state, run — is abandoned.
+ *
+ * **Only a match is told.** No-match and unknown complete quietly; the reason is
+ * on the run either way.
+ */
+async function processInitialCondition(
+  routineId: string,
+  userId: string,
+  runId: string,
+  routinePrompt: string,
+  input: {
+    source: {
+      id: string;
+      url: string;
+      state: ConditionCheckState;
+      hash: string | null;
+      /** The source's `updatedAt` when the run read it: see `recordConditionJudgement`. */
+      version: Date;
+    };
+    targetCondition: string;
+    inspection: WebsiteInspection;
+    /** This run's lease, confirmed before spending, before asking, and when writing. */
+    leaseToken: string;
+  },
+): Promise<ExecutionOutcome> {
+  const { source, targetCondition, inspection, leaseToken } = input;
+  const { baseline, current } = inspection;
+
+  // **A failure is written under the lease too**, so a run that has lost it
+  // touches neither the baseline nor the failure streak of the run that took
+  // over: it records only that it kept nothing (`runFinalization`).
+  const fail = async (message: string): Promise<ExecutionOutcome> => ({
+    run:
+      baseline === null
+        ? await runFinalization(routineId, runId, (tx) => recordFailure(runId, message, tx), leaseToken)
+        : await finalizeChecked(
+            routineId,
+            runId,
+            inspection.websiteSourceId,
+            baseline,
+            { status: "failed", message },
+            leaseToken,
+          ),
+    notification: "failed",
+  });
+
+  // **Asked before each step worth not taking**: a run that can already see its
+  // lease is gone spends nothing and asks nothing. These are reads, so the lease
+  // can still lapse right after one answers — what keeps a late answer out is
+  // the check inside the final write. Nothing reserved is given back.
+  const leaseLost = async (step: string): Promise<ExecutionOutcome> => {
+    console.warn(`[worker] initial condition check stopped — lease lost before ${step}`, routineId);
+    return { run: await recordFailure(runId, EXECUTION_LEASE_LOST_MESSAGE), notification: null };
+  };
+
+  // The stand-in answers everything with one sentence; written down as a
+  // judgement it would settle a question nobody asked a model.
+  if (provider.mode !== "real") {
+    console.error("[worker] initial condition check needs a real provider — stand-in refused", routineId);
+    return fail(AI_NOT_CONFIGURED);
+  }
+
+  const instruction = routinePrompt.trim();
+  if (instruction.length === 0 || instruction.length > workerFieldLimits.prompt) {
+    console.error("[worker] initial condition check instructions are unusable", routineId);
+    return fail(INSTRUCTIONS_INVALID);
+  }
+
+  const request = buildWebsiteInitialRequest(
+    instruction,
+    targetCondition,
+    current.normalizedContent,
+  );
+
+  if (websiteRequestSize(request) > MAX_WEBSITE_AI_REQUEST_CHARS) {
+    console.error("[worker] initial condition check request exceeds the limit", routineId);
+    return fail(REQUEST_TOO_LARGE);
+  }
+
+  if (!(await holdsExecutionLease(routineId, leaseToken))) {
+    return leaseLost("reserving");
+  }
+
+  // Taken immediately before the request, and never given back afterwards.
+  let reservation: AiAllowanceReservation | null;
+  try {
+    reservation = await reserveAiProcessingFor(routineId, userId);
+  } catch {
+    return fail(CHANGE_PROCESSING_FAILED);
+  }
+
+  if (reservation !== null && !reservation.granted) {
+    return fail(aiAllowanceRunMessage(reservation.refusal));
+  }
+
+  const usagePeriodId = reservation?.usagePeriodId ?? null;
+
+  // Reserving can take a moment; the lease can lapse during it.
+  if (!(await holdsExecutionLease(routineId, leaseToken))) {
+    return leaseLost("asking");
+  }
+
+  let result: AIExecutionResult;
+  try {
+    result = await provider.execute(request);
+  } catch (error) {
+    await recordUnusableOrFailedCall({ userId, feature: "website", runId, usagePeriodId }, error);
+    console.error(
+      "[worker] initial condition check failed —",
+      error instanceof TruncatedAIResponseError ? "truncated" : providerErrorKind(error),
+      "—",
+      error,
+    );
+    return fail(CHANGE_PROCESSING_FAILED);
+  }
+
+  await recordAIExecution({ userId, feature: "website", runId, usagePeriodId }, result);
+
+  let decision;
+  try {
+    decision = parseWebsiteInitialDecision(result.text);
+  } catch (error) {
+    console.error(
+      "[worker] initial condition decision could not be used —",
+      isInvalidWebsiteInitialDecision(error) ? error.detail : "unknown",
+      "—",
+      routineId,
+    );
+    return fail(CHANGE_PROCESSING_FAILED);
+  }
+
+  const judgedAt = new Date();
+  const run = await runFinalization(routineId, runId, async (tx) => {
+    const written = await recordConditionJudgement(tx, {
+      sourceId: source.id,
+      expected: {
+        url: source.url,
+        state: source.state,
+        hash: source.hash,
+        targetCondition,
+        version: source.version,
+      },
+      next: {
+        state: stateAfterJudgement(decision.state),
+        hash: current.contentHash,
+        at: judgedAt,
+      },
+    });
+
+    if (!written) {
+      throw new WebsiteStateConflictError(source.id);
+    }
+
+    // The baseline becomes the text that was judged, so the next run compares
+    // against exactly what this decision was about.
+    if (baseline === null) {
+      await createWebsiteSnapshotBaseline(
+        source.id,
+        {
+          normalizedContent: current.normalizedContent,
+          contentHash: current.contentHash,
+          at: judgedAt,
+        },
+        tx,
+      );
+    } else if (inspection.change.state === "unchanged") {
+      if (!(await markWebsiteSnapshotCheckedIfCurrent(source.id, baseline, judgedAt, tx))) {
+        throw new WebsiteStateConflictError(source.id);
+      }
+    } else if (!(await advanceWebsiteSnapshotIfCurrent(source.id, baseline, current, judgedAt, tx))) {
+      throw new WebsiteStateConflictError(source.id);
+    }
+
+    return recordSuccess(runId, decision.summary, tx, decision.state);
+  }, leaseToken);
+
+  return {
+    run,
+    notification:
+      run.status === "failed"
+        ? "failed"
+        : run.conditionState === "match"
+          ? "website-condition-met"
+          : null,
+  };
+}
+
 /** A finished website run, and whether its change is one to tell anybody about. */
 type WebsiteChangeOutcome = { run: RunHistory; notify: boolean };
 
@@ -1742,6 +2067,8 @@ async function finalizeChecked(
   websiteSourceId: string,
   baseline: WebsiteInspection["baseline"],
   outcome: CheckedOutcome,
+  /** Given by the initial condition check only: see `runFinalization`. */
+  leaseToken?: string,
 ): Promise<RunHistory> {
   // One instant for the whole finalization, so the time the page was checked
   // and the time the run ended describe the same moment.
@@ -1772,7 +2099,7 @@ async function finalizeChecked(
     return outcome.status === "completed"
       ? recordSuccess(runId, outcome.output, tx)
       : recordFailure(runId, outcome.message, tx);
-  });
+  }, leaseToken);
 }
 
 /**
@@ -1789,14 +2116,31 @@ async function runFinalization(
   routineId: string,
   runId: string,
   finalize: (tx: DbClient) => Promise<RunHistory>,
+  /**
+   * When given, the lease is confirmed **first, inside the transaction**, with
+   * the worker's row locked until it ends (`confirmExecutionLease`) — so a run
+   * whose lease lapsed or was taken over writes nothing of its result. Only the
+   * initial condition check passes it; every other finalization is unchanged.
+   */
+  leaseToken?: string,
 ): Promise<RunHistory> {
   try {
-    return await prisma.$transaction(finalize);
+    return await prisma.$transaction(async (tx) => {
+      if (leaseToken !== undefined && !(await confirmExecutionLease(tx, routineId, leaseToken))) {
+        throw new ExecutionLeaseLostError(routineId);
+      }
+
+      return finalize(tx);
+    });
   } catch (error) {
     console.error(
       "[worker] website finalization did not commit",
       routineId,
-      isWebsiteStateConflict(error) ? "state-conflict" : "unknown",
+      isExecutionLeaseLost(error)
+        ? "lease-lost"
+        : isWebsiteStateConflict(error)
+          ? "state-conflict"
+          : "unknown",
       error,
     );
 
@@ -1806,6 +2150,10 @@ async function runFinalization(
 
 /** What a run records when its outcome could not be committed. */
 function finalizationFailureMessage(error: unknown): string {
+  if (isExecutionLeaseLost(error)) {
+    return EXECUTION_LEASE_LOST_MESSAGE;
+  }
+
   return isWebsiteStateConflict(error)
     ? STATE_CHANGED_DURING_RUN
     : "Execution failed.";
@@ -1905,6 +2253,7 @@ async function recordSuccess(
   runId: string,
   output: string,
   client: DbClient = prisma,
+  conditionState: ConditionState | null = null,
 ): Promise<RunHistory> {
   try {
     const finished = await client.runHistory.update({
@@ -1914,6 +2263,9 @@ async function recordSuccess(
         finishedAt: new Date(),
         output,
         errorMessage: null,
+        // Only an initial condition check has a decision to record; every other
+        // completed run leaves the column null.
+        ...(conditionState === null ? {} : { conditionState }),
       },
     });
 

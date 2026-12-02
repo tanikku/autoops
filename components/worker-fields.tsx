@@ -584,6 +584,15 @@ export function WorkerFields({
         />
       ) : null}
 
+      {/* Only where a worker is being hired: a condition written now makes the
+          first check judge the page as it is, and that costs AI processing.
+          An existing worker keeps the behaviour it was hired with. */}
+      {website && pagePreview ? (
+        <p className="-mt-4 text-xs text-muted-foreground">
+          {t(language, "condition.create.note")}
+        </p>
+      ) : null}
+
       <div className="grid gap-2">
         <Label htmlFor="frequency">
           {t(language, "worker.field.frequency")}

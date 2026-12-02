@@ -35,6 +35,7 @@ function run(overrides: Partial<RunHistory> = {}): RunHistory {
     finishedAt: new Date("2026-08-10T11:59:30.000Z"),
     output: "",
     errorMessage: null,
+    conditionState: null,
     ...overrides,
   };
 }

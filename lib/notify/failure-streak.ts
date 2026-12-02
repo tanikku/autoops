@@ -1,3 +1,4 @@
+import { EXECUTION_LEASE_LOST_MESSAGE } from "@/lib/execution-lease";
 import { allowanceRefusalOfRun } from "@/lib/usage/ai-allowance";
 import { THROTTLED_MESSAGE } from "@/lib/watcher/errors";
 
@@ -33,14 +34,17 @@ export type EarlierRun = {
 /**
  * A failure nobody is emailed about.
  *
- * An allowance refusal and a throttled fetch both end a run as `failed` only
- * because a run has no other way to finish. Neither starts a streak — the
- * worker may be fine — and neither ends one — it has not worked either.
+ * An allowance refusal, a throttled fetch and a run that outlived its lease
+ * (and so kept nothing, while another run holds the worker) all end a run as
+ * `failed` only because a run has no other way to finish. None starts a streak —
+ * the worker may be fine — and none ends one — it has not worked either.
  */
 export function isSilentFailure(run: EarlierRun): boolean {
   return (
     run.status === "failed" &&
-    (allowanceRefusalOfRun(run) !== null || run.errorMessage === THROTTLED_MESSAGE)
+    (allowanceRefusalOfRun(run) !== null ||
+      run.errorMessage === THROTTLED_MESSAGE ||
+      run.errorMessage === EXECUTION_LEASE_LOST_MESSAGE)
   );
 }
 

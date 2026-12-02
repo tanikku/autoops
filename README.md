@@ -404,6 +404,7 @@ forms. Every worker that existed before it did keeps behaving exactly as it did.
 | | Website worker | Prompt worker |
 | --- | --- | --- |
 | First check, which establishes a baseline | **No** | — |
+| First check of a worker hired with a target condition, judged as already met | **Yes** | — |
 | The page had not changed | **No** | — |
 | The page changed and was summarised | **Yes** | — |
 | The run completed | — | **Yes**, even with an empty answer |
@@ -1474,12 +1475,15 @@ screen that showed it checked. The reason is a diagnostic in whatever wording
 the failure arrived with, so it belongs on one execution's page rather than in
 a list; the activity feed shows output alone.
 
-**Two sentences in `output` are Koqentra' own**, and they are the only ones: a
-website worker's first check and one that found nothing have no model answer to
-record, so the run says so for itself. They are stored in English and
+**A short, closed list of sentences in `output` are Koqentra' own**, and they are
+the only ones: a website worker's first check, one that found nothing, one whose
+change was not the one it waits for, and one that skipped re-judging an undecided
+condition (because the page text had not changed, or because six hours had not
+passed since it was judged) have no model answer to record, so the run says so
+for itself. They are stored in English and
 **translated when shown**, which is why a run from before an account changed its
 language still reads in the current one. Recognising them is exact — the worker
-must be a `website` worker and the stored text must match one of the two word
+must be a `website` worker and the stored text must match one of them word
 for word — because everything else in that column is what a model wrote, and
 that is the account's material rather than ours to reword. See
 `lib/run-display.ts`.

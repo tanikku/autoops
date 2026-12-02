@@ -224,6 +224,11 @@ model RunHistory {
   /// a database driver's — so it belongs on the execution's own page and not
   /// in a list someone is scanning.
   errorMessage String?
+  /// What an initial condition check decided: `match`, `no_match` or `unknown`.
+  /// **Null on every other run**, including every run that predates it. The
+  /// reason a person reads is in `output`; this is what screens and emails
+  /// decide from, so nothing ever has to read a state back out of prose.
+  conditionState String?
   routine      Routine   @relation(fields: [routineId], references: [id], onDelete: Cascade)
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -261,6 +266,19 @@ model WebsiteSource {
   /// to visit, and nothing here may be fetched without going through
   /// `lib/watcher`.
   url       String
+  /// Where the worker stands on its owner's condition, for workers hired after
+  /// the initial check existed. **Null is the old behaviour**, and every row
+  /// that predates this column keeps it: such a worker records a baseline on
+  /// its first run and judges only changes. `pending` waits for the first
+  /// judgement of the page as it is; `unknown` was judged and could not be
+  /// decided; `resolved` was judged match or no-match. Read and written only
+  /// through `lib/condition-check.ts`, which rejects any other value.
+  conditionCheckState  String?
+  /// The `contentHash` of the page text the last judgement read. Set whenever
+  /// the state is `unknown` or `resolved`, so the same text is not judged twice.
+  conditionCheckedHash String?
+  /// When that judgement was written.
+  conditionCheckedAt   DateTime?
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   routine   Routine          @relation(fields: [routineId], references: [id], onDelete: Cascade)

@@ -15,6 +15,7 @@ import { listRecentRuns, summarizeRunsByWorker } from "@/lib/runs";
 import { requireUserId } from "@/lib/session";
 import { getTrialUsageView } from "@/lib/usage/trial-view";
 import { getUserLanguage, getUserTimezone } from "@/lib/users";
+import { listOwedInitialChecks } from "@/lib/website-sources";
 
 /**
  * The title and description in the language the screen itself is in.
@@ -61,7 +62,7 @@ export default async function WorkersPage() {
   // matters most for the trial, whose state is the clock's opinion about a row.
   const now = new Date();
 
-  const [routines, recentRuns, runSummaries, timezone, language, trial] =
+  const [routines, recentRuns, runSummaries, timezone, language, trial, owedInitialChecks] =
     await Promise.all([
       listRoutines(userId),
       listRecentRuns(userId),
@@ -71,10 +72,18 @@ export default async function WorkersPage() {
       // Reads and never writes: looking at a trial must not open a period or
       // start one. See `getTrialUsageView`.
       getTrialUsageView(userId, now),
+      // Which workers are waiting for their initial condition check, so that the
+      // ordinary wait for the next tick is not shown as overdue. One read.
+      listOwedInitialChecks(userId),
     ]);
 
   // Both are already in memory, so the summaries below add no queries.
-  const overview = summarizeWorkers(routines, latestExecution(runSummaries), now);
+  const overview = summarizeWorkers(
+    routines,
+    latestExecution(runSummaries),
+    now,
+    owedInitialChecks,
+  );
   const healthByWorker = groupHealthByWorker(runSummaries, now);
 
   return (

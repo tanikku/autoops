@@ -333,7 +333,7 @@ describe("what a website worker is told about the first check", () => {
   it("says the first check records the page and does not notify", () => {
     const html = note("en");
 
-    expect(html).toContain("The first check records the page as it is now");
+    expect(html).toContain("the first check records the page as it is now");
     expect(html).toContain("does not notify you");
   });
 
@@ -975,3 +975,30 @@ describe("the shared email switch", () => {
   });
 });
 
+
+describe("what a hire form says about a condition's first check", () => {
+  const NOTE = t("en", "condition.create.note");
+  const escaped = (s: string) => renderToStaticMarkup(<>{s}</>);
+
+  it("the hire form says it uses AI processing and guarantees nothing", () => {
+    const html = render({ kind: "website", values: {}, pagePreview: true });
+
+    expect(html).toContain(escaped(NOTE));
+    expect(NOTE).toContain("one unit of AI processing");
+    expect(NOTE).toContain("is not guaranteed");
+  });
+
+  it("in Japanese", () => {
+    const html = render({ language: "ja", kind: "website", values: {}, pagePreview: true });
+
+    expect(html).toContain(escaped(t("ja", "condition.create.note")));
+  });
+
+  it("an edit form does not, since an existing worker keeps its behaviour", () => {
+    expect(render({ kind: "website", values: {} })).not.toContain(escaped(NOTE));
+  });
+
+  it("a prompt worker's form does not", () => {
+    expect(render({ kind: "prompt", values: {}, pagePreview: true })).not.toContain(escaped(NOTE));
+  });
+});

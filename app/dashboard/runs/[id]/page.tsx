@@ -19,6 +19,16 @@ import { getRun } from "@/lib/runs";
 import { requireUserId } from "@/lib/session";
 import { getUserLanguage, getUserTimezone } from "@/lib/users";
 import type { RunStatus } from "@/types";
+import type { RunConditionState } from "@/lib/condition-check";
+
+/** What each initial-check decision is called on screen. */
+const CONDITION_STATE_KEYS = {
+  match: "condition.state.match",
+  no_match: "condition.state.no_match",
+  unknown: "condition.state.unknown",
+  // A stored value this version did not write: said, never passed off as a decision.
+  invalid: "condition.state.invalid",
+} as const satisfies Record<RunConditionState, TranslationKey>;
 
 /**
  * The title and description in the language the screen itself is in.
@@ -226,9 +236,27 @@ export default async function RunDetailPage({
             )}
           />
         ) : (
+          <>
+          {/* **The decision comes from its own column, never from the prose.**
+              A run of an initial condition check says what it decided here, and
+              its output below is the reason — written by a model from the page,
+              which is what the label says. Every other run shows neither. */}
+          {run.conditionState !== null ? (
+            <div className="mt-6" data-condition-state={run.conditionState}>
+              <p className="text-xs text-muted-foreground">
+                {t(language, "condition.state.heading")}
+              </p>
+              <p className="mt-1 text-sm font-medium">
+                {t(language, CONDITION_STATE_KEYS[run.conditionState])}
+              </p>
+            </div>
+          ) : null}
           <OutputBlock
             className="mt-6"
-            label={t(language, "run.detail.output")}
+            label={t(
+              language,
+              run.conditionState !== null ? "condition.state.reason" : "run.detail.output",
+            )}
             /* The same reading as the activity list makes: Koqentra' own two
                sentences are shown in the account's language, and a model's
                answer is shown as it was written — now rendered rather than
@@ -239,6 +267,7 @@ export default async function RunDetailPage({
               language,
             )}
           />
+          </>
         )}
 
         {/* Directly under the result, where somebody who has just read that a

@@ -155,6 +155,78 @@ ${TARGET_DECISION_INSTRUCTION}`,
   };
 }
 
+/**
+ * How much of the page an initial check shows the model: the same ceiling a
+ * change is held to, so a first look costs no more than a change would.
+ */
+export const MAX_INITIAL_PAGE_CHARS = 24_000;
+
+/** Said when the page did not fit, so the model knows it is reading part of it. */
+const INITIAL_TRUNCATION_NOTE = `NOTE:
+The page text was truncated because it exceeded Koqentra's processing limit.
+What follows is only the beginning of the page. If the information needed to
+decide is not in it, answer "unknown".`;
+
+/**
+ * How an initial check is asked to answer.
+ *
+ * **A different question from a change.** A change asks "is this the change the
+ * owner waits for"; this asks "is the page, as it is now, in the state the owner
+ * waits for". The condition is often written as an arrival ("when it becomes
+ * available"); it is read here as the state that arrival leads to ("available"),
+ * and a condition that can only be answered by comparing with an earlier version
+ * of the page is answered "unknown" rather than guessed.
+ *
+ * **Unknown is an answer, not a failure.** Missing, ambiguous or truncated
+ * information is "unknown"; it is never "no_match", which needs the information
+ * to be present and to say no.
+ */
+const INITIAL_DECISION_INSTRUCTION = `Decide whether the page, as it is now, is in the state the owner is waiting for.
+
+- Judge only the CURRENT PAGE text below. There is no earlier version to compare with.
+- Read a condition written as a change ("when it becomes available", "when it is restocked") as the state it leads to ("available", "in stock").
+- If the condition can only be decided by comparing with an earlier version of the page (for example "when the price drops", "when something new is added"), answer "unknown".
+- Identify the exact target the condition names: the product, variant, colour, size, date, room type, plan and price limit. Information about a different target does not count.
+- "match": the text clearly shows the target is in the waited-for state.
+- "no_match": the text clearly shows the target, and shows it is not in that state.
+- "unknown": the target or the information needed is missing, ambiguous, contradictory, or may be in the part of the page that was cut off.
+- Use only what the page text says. Do not add facts, prices, dates or availability that are not written there.
+- "summary" gives the reason, citing what the page says, in the language of the user-configured task.
+
+Answer with a single JSON object and nothing else: exactly the keys "state" ("match", "no_match" or "unknown") and "summary" (a non-empty string). No other keys, no Markdown, no code fence, no text before or after it.`;
+
+/**
+ * Builds the request for an initial condition check: the page as it is, and the
+ * owner's task and condition. The page goes in its own message as untrusted data,
+ * exactly as a change does; the same platform instruction says so.
+ *
+ * Pure: the same page, instruction and condition always produce the same request.
+ */
+export function buildWebsiteInitialRequest(
+  instruction: string,
+  targetCondition: string,
+  pageText: string,
+): AIExecutionRequest {
+  const truncated = pageText.length > MAX_INITIAL_PAGE_CHARS;
+  const page = truncated ? pageText.slice(0, MAX_INITIAL_PAGE_CHARS) : pageText;
+  const note = truncated ? `${INITIAL_TRUNCATION_NOTE}\n\n` : "";
+
+  return {
+    timeoutMs: WEBSITE_AI_TIMEOUT_MS,
+    maxTokens: WEBSITE_AI_MAX_TOKENS,
+    system: `${PLATFORM_INSTRUCTION}\n${instruction}
+
+TARGET CONDITION:
+${targetCondition}
+
+${INITIAL_DECISION_INSTRUCTION}`,
+    user: `WEBSITE PAGE DATA
+
+${note}CURRENT PAGE:
+${page}`,
+  };
+}
+
 /** How much of a request counts against the ceiling: all of it. */
 export function websiteRequestSize(request: AIExecutionRequest): number {
   return (request.system?.length ?? 0) + request.user.length;

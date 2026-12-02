@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   getUserTimezone: vi.fn(),
   getUserLanguage: vi.fn(),
   getTrialUsageView: vi.fn(),
+  listOwedInitialChecks: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
@@ -44,6 +45,10 @@ vi.mock("@/lib/users", () => ({
 // same instant it judges everything else against.
 vi.mock("@/lib/usage/trial-view", () => ({
   getTrialUsageView: mocks.getTrialUsageView,
+}));
+// Which workers wait for their initial condition check: none, unless a case says.
+vi.mock("@/lib/website-sources", () => ({
+  listOwedInitialChecks: mocks.listOwedInitialChecks,
 }));
 
 const WorkersPage = (await import("@/app/dashboard/workers/page")).default;
@@ -80,6 +85,7 @@ beforeEach(() => {
   // Not a trial account, which is what an account with no entitlement and the
   // granted beta cohort both look like from here: no trial wording at all.
   mocks.getTrialUsageView.mockReset().mockResolvedValue({ kind: "hidden" });
+  mocks.listOwedInitialChecks.mockReset().mockResolvedValue(new Map());
 });
 
 describe("what the dashboard reads", () => {

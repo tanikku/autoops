@@ -239,3 +239,27 @@ describe("a failure's reason", () => {
     );
   });
 });
+
+describe("an undecided condition looked at again", () => {
+  it.each([
+    [
+      "the same text",
+      "WEBSITE_CONDITION_UNKNOWN_SAME_TEXT_OUTPUT",
+      "前回は条件を判断できず、その後ページの本文に変化がないため、再判定は行いませんでした。",
+      "The condition could not be decided last time, and the page text has not changed since, so it was not judged again.",
+    ],
+    [
+      "too soon",
+      "WEBSITE_CONDITION_UNKNOWN_TOO_SOON_OUTPUT",
+      "前回は条件を判断できず、その判定から6時間たっていないため、再判定は行いませんでした。",
+      "The condition could not be decided last time, and less than 6 hours have passed since, so it was not judged again.",
+    ],
+  ] as const)("%s: Koqentra's own sentence, shown in the account's language for a website worker", async (_name, name, ja, en) => {
+    const stored = (await import("@/lib/run-display"))[name];
+
+    expect(formatRunOutputForDisplay(stored, "website", "ja")).toBe(ja);
+    expect(formatRunOutputForDisplay(stored, "website", "en")).toBe(en);
+    // Not ours to reword on another kind of worker.
+    expect(formatRunOutputForDisplay(stored, "prompt", "ja")).toBe(stored);
+  });
+});

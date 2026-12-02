@@ -495,6 +495,8 @@ describe("createRoutineAction — website workers", () => {
       "worker-1",
       "https://example.com/news",
       TX,
+      // No condition was given, so this worker is hired on the old behaviour.
+      { conditionCheck: false },
     );
   });
 
@@ -535,6 +537,8 @@ describe("createRoutineAction — website workers", () => {
       "worker-1",
       "https://example.com/news",
       TX,
+      // No condition was given, so this worker is hired on the old behaviour.
+      { conditionCheck: false },
     );
   });
 
@@ -2757,5 +2761,79 @@ describe("createRoutineAction — watch templates in English", () => {
       targetCondition: "Notify when a room or plan for a stay on August 5 newly becomes bookable.",
       templateId: "hotel-availability",
     });
+  });
+});
+
+/**
+ * The initial condition check, from the moment of hiring.
+ *
+ * Only a website worker hired with a condition owes it. Switched on, it is due
+ * at once, so the next cron tick runs the check; the action itself never waits
+ * for it and never calls the model.
+ */
+describe("createRoutineAction — the initial condition check", () => {
+  function website(overrides?: Record<string, string>) {
+    return form({
+      kind: "website",
+      websiteUrl: "https://example.com/mug",
+      prompt: "Report the price.",
+      targetCondition: "Size M can be bought.",
+      ...overrides,
+    });
+  }
+  const saved = () => mocks.createRoutine.mock.calls[0][0] as { nextRunAt: Date | null };
+  const checkOption = () => mocks.createWebsiteSource.mock.calls[0][3];
+
+  it("a worker switched on with a condition owes the check and is due now", async () => {
+    const before = Date.now();
+    const result = await createRoutineAction(null, website());
+    const after = Date.now();
+
+    expect(result?.status).toBe("success");
+    expect(checkOption()).toEqual({ conditionCheck: true });
+    const slot = saved().nextRunAt!.getTime();
+    expect(slot).toBeGreaterThanOrEqual(before);
+    expect(slot).toBeLessThanOrEqual(after);
+    // Hiring is not running: nothing was asked of the model.
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it("a draft owes the check but keeps the ordinary slot until switched on", async () => {
+    await createRoutineAction(null, website({ status: "draft" }));
+    const after = Date.now();
+
+    expect(checkOption()).toEqual({ conditionCheck: true });
+    const slot = saved().nextRunAt;
+    expect(slot === null || slot.getTime() > after).toBe(true);
+  });
+
+  it("a manual worker owes the check but has no slot", async () => {
+    await createRoutineAction(null, website({ frequency: "manual" }));
+
+    expect(checkOption()).toEqual({ conditionCheck: true });
+    expect(saved().nextRunAt).toBeNull();
+  });
+
+  it("hired minutes before its first ordinary slot, it simply keeps that slot", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // 09:55 Tokyo, every 3 hours from 01:00: the first ordinary slot is 10:00
+      // Tokyo, five minutes away — the next tick runs it anyway.
+      vi.setSystemTime(new Date("2026-12-01T00:55:00.000Z"));
+      await createRoutineAction(null, website({ frequency: "every-3-hours", runAt: "01:00" }));
+
+      expect(checkOption()).toEqual({ conditionCheck: true });
+      expect(saved().nextRunAt).toEqual(new Date("2026-12-01T01:00:00.000Z"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a worker without a condition stays on the old behaviour", async () => {
+    await createRoutineAction(null, website({ targetCondition: "" }));
+    const after = Date.now();
+
+    expect(checkOption()).toEqual({ conditionCheck: false });
+    expect(saved().nextRunAt!.getTime()).toBeGreaterThan(after);
   });
 });

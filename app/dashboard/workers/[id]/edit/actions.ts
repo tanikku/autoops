@@ -26,7 +26,16 @@ import { getUserLanguage, getUserTimezone } from "@/lib/users";
 import { isWatcherError } from "@/lib/watcher/errors";
 import { parseWatchUrl } from "@/lib/watcher/url";
 import { deleteWebsiteSnapshot } from "@/lib/website-snapshots";
-import { getWebsiteSource, updateWebsiteSourceUrl } from "@/lib/website-sources";
+import {
+  getWebsiteSource,
+  resetConditionCheck,
+  updateWebsiteSourceUrl,
+} from "@/lib/website-sources";
+import {
+  editInvalidatesCheck,
+  immediateCheckSlot,
+  readStoredConditionCheck,
+} from "@/lib/condition-check";
 import {
   hasWorkerFormErrors,
   readWorkerForm,
@@ -261,6 +270,48 @@ export async function updateRoutineAction(
     input.emailNotificationsEnabledInitial !== null &&
     input.emailNotificationsEnabledInitial !== input.emailNotificationsEnabled;
 
+  const nextCondition = targetConditionFor(existing.kind, input.targetCondition);
+
+  // **An edit that changes the page or the condition makes the last judgement
+  // about something else**, so a worker on the initial check owes it again. A
+  // worker on the old behaviour (null state) is never moved onto it by an edit.
+  // A name, a schedule or the instructions leave the judgement alone. A state
+  // that cannot be read is not the old behaviour: an edit to the page or the
+  // condition puts it back to `pending` rather than leaving it unreadable.
+  const stored = readStoredConditionCheck({
+    state: source?.conditionCheckState ?? null,
+    hash: source?.conditionCheckedHash ?? null,
+    at: source?.conditionCheckedAt ?? null,
+  });
+  const resetCheck =
+    source !== null &&
+    editInvalidatesCheck({
+      tracked: stored.kind !== "legacy",
+      urlChanged: urlChange !== null,
+      previousCondition: existing.targetCondition,
+      nextCondition,
+    });
+
+  // **A check owed after this save is run by the next cron tick** — when the
+  // save reset it, or switched on a worker that still owes it — but only for an
+  // active worker with a schedule and a condition to judge. A draft or a paused
+  // worker waits to be switched on; a manual worker waits for its owner; a
+  // removed condition is not judged at all. **The slot is one whose claim leads
+  // to exactly the slot this save would otherwise leave**, so the schedule is not
+  // moved; see `immediateCheckSlot`. Any other edit never becomes a run.
+  const owesCheckAfter =
+    nextCondition !== null &&
+    (resetCheck || (stored.kind === "tracked" && stored.state === "pending"));
+  const activatingNow = existing.status !== "active" && status === "active";
+  const initialSlot =
+    owesCheckAfter && status === "active" && (resetCheck || activatingNow)
+      ? immediateCheckSlot({
+          schedule: { frequency, runAtMinutes, runAtWeekday, runAtDay, timezone },
+          ordinary: scheduleChanged ? scheduleUpdate.nextRunAt ?? null : existing.nextRunAt,
+          now: new Date(),
+        })
+      : null;
+
   const update: Partial<RoutineInput> = {
     name: input.name,
     description: input.description,
@@ -272,7 +323,7 @@ export async function updateRoutineAction(
     runAtDay,
     // The kind is the stored one — it cannot be edited — so a condition only
     // ever stays on a website worker.
-    targetCondition: targetConditionFor(existing.kind, input.targetCondition),
+    targetCondition: nextCondition,
     // **Written only by a save that moved the switch, in either direction.**
     // An edit that left it as shown writes nothing to it, so a switch another
     // save changed under the account lock while this form was open is not put
@@ -282,6 +333,7 @@ export async function updateRoutineAction(
       ? { emailNotificationsEnabled: input.emailNotificationsEnabled }
       : {}),
     ...scheduleUpdate,
+    ...(initialSlot !== null ? { nextRunAt: initialSlot } : {}),
   };
 
   /**
@@ -311,6 +363,12 @@ export async function updateRoutineAction(
       // Nothing to delete is the ordinary case for a worker that has not run
       // yet, and it is a success: see `deleteWebsiteSnapshot`.
       await deleteWebsiteSnapshot(urlChange.sourceId, tx);
+    }
+
+    // With the worker and the address, so a saved edit and a cleared judgement
+    // cannot come apart.
+    if (resetCheck && source !== null) {
+      await resetConditionCheck(source.id, tx);
     }
 
     if (discoveryUpdate !== null) {
@@ -401,7 +459,7 @@ export async function updateRoutineAction(
 
         return routine;
       });
-    } else if (urlChange === null && discoveryUpdate === null) {
+    } else if (urlChange === null && discoveryUpdate === null && !resetCheck) {
       // **Everything else is one write, including editing a website worker.**
       // A name, a cadence, or new instructions say nothing about the page being
       // watched, so nothing about the page is touched — which is what keeps a

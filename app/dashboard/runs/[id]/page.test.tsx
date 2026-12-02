@@ -103,6 +103,7 @@ function run(overrides?: Record<string, unknown>) {
     routinePrompt: "Summarise {{today}}.",
     routineKind: "prompt",
     monitoredUrl: null,
+    conditionState: null,
     ...overrides,
   };
 }
@@ -908,5 +909,76 @@ describe("run detail — how the two kinds of text are presented", () => {
     expect(ja["run.detail.output"]).toBeTruthy();
     expect(en["run.detail.error"]).toBeTruthy();
     expect(ja["run.detail.error"]).toBeTruthy();
+  });
+});
+
+/**
+ * A run of the initial condition check says what it decided, from its own
+ * column. The output beside it is the model's reason and is labelled as such.
+ */
+describe("run detail — an initial condition check", () => {
+  function decision(node: unknown): { state: unknown; text: unknown[] } | null {
+    let found: { state: unknown; text: unknown[] } | null = null;
+    const texts = (current: unknown, into: unknown[]): void => {
+      if (Array.isArray(current)) return current.forEach((c) => texts(c, into));
+      if (typeof current === "string") return void into.push(current);
+      const props = (current as { props?: Record<string, unknown> } | null)?.props;
+      if (props) texts(props.children, into);
+    };
+    const walk = (current: unknown): void => {
+      if (found) return;
+      if (Array.isArray(current)) return current.forEach(walk);
+      const props = (current as { props?: Record<string, unknown> } | null)?.props;
+      if (!props) return;
+      if ("data-condition-state" in props) {
+        const text: unknown[] = [];
+        texts(props.children, text);
+        found = { state: props["data-condition-state"], text };
+        return;
+      }
+      walk(props.children);
+    };
+    walk(node);
+    return found;
+  }
+
+  const websiteRun = (conditionState: string | null) =>
+    run({ routineKind: "website", monitoredUrl: "https://example.com/mug", conditionState, output: "Size M shows Add to cart." });
+
+  it.each([
+    ["match", "Condition met"],
+    ["no_match", "Condition not met"],
+    ["unknown", "Could not be decided"],
+  ])("shows %s in English, with the output as the AI's reason", async (state, label) => {
+    mocks.getRun.mockResolvedValue(websiteRun(state));
+    const tree = await render();
+
+    expect(decision(tree)).toEqual({ state, text: [en["condition.state.heading"], label] });
+    expect(labelled(tree)[en["condition.state.reason"]]).toBeDefined();
+    expect(labelled(tree)).not.toHaveProperty("Output");
+  });
+
+  it("says a stored decision it cannot read is unreadable, rather than passing it off as one", async () => {
+    mocks.getRun.mockResolvedValue(websiteRun("invalid"));
+
+    expect(decision(await render())?.text).toEqual([
+      en["condition.state.heading"],
+      en["condition.state.invalid"],
+    ]);
+  });
+
+  it("shows the decision in Japanese", async () => {
+    mocks.getUserLanguage.mockResolvedValue("ja");
+    mocks.getRun.mockResolvedValue(websiteRun("match"));
+
+    expect(decision(await render())?.text).toEqual([ja["condition.state.heading"], "条件に一致"]);
+  });
+
+  it("an ordinary website run shows no decision, even when its output reads like one", async () => {
+    mocks.getRun.mockResolvedValue({ ...websiteRun(null), output: "Condition met" });
+    const tree = await render();
+
+    expect(decision(tree)).toBeNull();
+    expect(labelled(tree)).toHaveProperty("Output");
   });
 });

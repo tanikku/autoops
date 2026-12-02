@@ -5,6 +5,7 @@ import {
   isSilentFailure,
   type EarlierRun,
 } from "@/lib/notify/failure-streak";
+import { EXECUTION_LEASE_LOST_MESSAGE } from "@/lib/execution-lease";
 import { AI_ALLOWANCE_EXHAUSTED_MESSAGE } from "@/lib/usage/ai-allowance";
 import { THROTTLED_MESSAGE } from "@/lib/watcher/errors";
 
@@ -23,6 +24,7 @@ const providerFailed: EarlierRun = { status: "failed", errorMessage: "Claude is 
 const parseFailed: EarlierRun = { status: "failed", errorMessage: "The answer could not be read." };
 const allowanceRefused: EarlierRun = { status: "failed", errorMessage: AI_ALLOWANCE_EXHAUSTED_MESSAGE };
 const throttled: EarlierRun = { status: "failed", errorMessage: THROTTLED_MESSAGE };
+const leaseLost: EarlierRun = { status: "failed", errorMessage: EXECUTION_LEASE_LOST_MESSAGE };
 
 /** Emails sent over a history, oldest first, as each failure would decide. */
 function emailsOver(history: EarlierRun[]): number {
@@ -46,6 +48,8 @@ describe("which failures are silent", () => {
   it("recognises an allowance refusal and a throttled fetch", () => {
     expect(isSilentFailure(allowanceRefused)).toBe(true);
     expect(isSilentFailure(throttled)).toBe(true);
+    // A run that outlived its lease kept nothing; another run holds the worker.
+    expect(isSilentFailure(leaseLost)).toBe(true);
   });
 
   it("treats every other failure, and anything not failed, as not silent", () => {

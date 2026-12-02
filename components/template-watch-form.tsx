@@ -156,6 +156,7 @@ export function TemplateWatchForm({
         <h2 className="text-lg font-medium tracking-tight">{t(language, text.title)}</h2>
         <p className="text-sm text-muted-foreground">{t(language, text.helper)}</p>
         <p className="text-sm text-muted-foreground">{t(language, text.limitation)}</p>
+        <p className="text-sm text-muted-foreground">{t(language, "condition.create.note")}</p>
       </div>
 
       <div className="grid gap-2">

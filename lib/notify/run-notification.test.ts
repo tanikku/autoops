@@ -587,3 +587,30 @@ describe("what this change did not touch", () => {
     expect(text).toContain("/dashboard/runs/run-1");
   });
 });
+
+describe("what an initial condition match says", () => {
+  const met = () => notification({ kind: "website-condition-met", output: "Size M shows Add to cart." });
+
+  it("says the condition was found, in English", async () => {
+    await notifyRunOutcome(met());
+
+    expect(sent().subject).toBe('[Koqentra] "Careers page" found the condition you are waiting for');
+  });
+
+  it("says the condition was found, in Japanese", async () => {
+    mocks.getRecipient.mockResolvedValue({ ...OWNER, language: "ja" });
+
+    await notifyRunOutcome(met());
+
+    expect(sent().subject).toBe("[Koqentra]「Careers page」で、待っている条件に一致しました");
+  });
+
+  it("carries the time, the reason and the link, like a change does", async () => {
+    await notifyRunOutcome(met());
+
+    const text = sent().text;
+    expect(text).toContain("Detected at: 2026-08-31 09:50 Asia/Tokyo");
+    expect(text).toContain("Size M shows Add to cart.");
+    expect(text).toContain("/dashboard/runs/run-1");
+  });
+});

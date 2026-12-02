@@ -43,6 +43,8 @@ import { workerFieldLimits } from "@/lib/worker-input";
 export type RunNotificationKind =
   /** A watched page moved, and a model has said what changed. */
   | "website-changed"
+  /** A new watch read its page for the first time and found the condition met. */
+  | "website-condition-met"
   /** A prompt worker's run finished, whatever it produced. */
   | "prompt-completed"
   /** A run of either kind failed, and the reason is on its own page. */
@@ -122,6 +124,7 @@ export const MAX_NOTIFIED_OUTPUT_CHARS = 2_000;
 
 const SUBJECT_KEYS: Record<RunNotificationKind, TranslationKey> = {
   "website-changed": "notify.email.changedSubject",
+  "website-condition-met": "notify.email.conditionMetSubject",
   "prompt-completed": "notify.email.completedSubject",
   failed: "notify.email.failedSubject",
 };
@@ -286,7 +289,8 @@ function body(
     t(language, "notify.email.worker", { name: notification.workerName }),
     t(
       language,
-      notification.kind === "website-changed"
+      notification.kind === "website-changed" ||
+        notification.kind === "website-condition-met"
         ? "notify.email.detectedAt"
         : "notify.email.executedAt",
       { time },

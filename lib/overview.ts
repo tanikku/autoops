@@ -1,3 +1,4 @@
+import { isInitialCheckWaitWithinGrace } from "@/lib/condition-check";
 import type { Routine, RunSummary } from "@/types";
 
 export type WorkerOverview = {
@@ -81,10 +82,18 @@ export function summarizeWorkers(
   routines: Routine[],
   lastExecution: Date | null,
   now: Date = new Date(),
+  /**
+   * Workers whose initial condition check is owed, with when their page was
+   * last written (`listOwedInitialChecks`). **Only these** may have a passed
+   * slot read as the ordinary wait for the next cron tick, and only within
+   * `INITIAL_CHECK_GRACE_MS`; with none given, overdue is exactly what it was.
+   */
+  owedInitialChecks: ReadonlyMap<string, Date> = new Map(),
 ): WorkerOverview {
   let active = 0;
   let paused = 0;
   let nextScheduledRun: Date | null = null;
+  let overdue = false;
 
   for (const routine of routines) {
     if (routine.status === "active") {
@@ -102,6 +111,20 @@ export function summarizeWorkers(
     ) {
       nextScheduledRun = routine.nextRunAt;
     }
+
+    if (isRunOverdue(routine, now)) {
+      const owedSince = owedInitialChecks.get(routine.id);
+      const waiting =
+        owedSince !== undefined &&
+        isInitialCheckWaitWithinGrace({
+          status: routine.status,
+          nextRunAt: routine.nextRunAt,
+          routineUpdatedAt: routine.updatedAt,
+          sourceUpdatedAt: owedSince,
+          now,
+        });
+      overdue ||= !waiting;
+    }
   }
 
   return {
@@ -109,8 +132,9 @@ export function summarizeWorkers(
     active,
     paused,
     nextScheduledRun,
-    nextScheduledRunOverdue:
-      nextScheduledRun !== null && nextScheduledRun < now,
+    // Any active slot that has passed — the same answer as "the soonest one has
+    // passed" — except an owed initial check still inside its grace.
+    nextScheduledRunOverdue: overdue,
     lastExecution,
   };
 }

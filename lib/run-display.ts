@@ -49,6 +49,20 @@ export const WEBSITE_NOT_TARGET_OUTPUT =
   "Website changed, but not as this worker is waiting for.";
 
 /**
+ * An undecided condition looked at again and not judged, because the page text
+ * is the text that could not be decided. Written by Koqentra, not by a model.
+ */
+export const WEBSITE_CONDITION_UNKNOWN_SAME_TEXT_OUTPUT =
+  "The condition was not judged again: the page text is the same as when it could not be decided.";
+
+/**
+ * The same, because the last judgement is less than six hours old — whether or
+ * not the text has changed since. See `CONDITION_RECHECK_INTERVAL_MS`.
+ */
+export const WEBSITE_CONDITION_UNKNOWN_TOO_SOON_OUTPUT =
+  "The condition was not judged again: less than 6 hours have passed since it could not be decided.";
+
+/**
  * What a discovery worker records when it chose nothing.
  *
  * **It says nothing was found *for this search*, and stops there.** A run that
@@ -80,6 +94,8 @@ const websiteSystemOutputs = new Map<string, TranslationKey>([
   [WEBSITE_BASELINE_OUTPUT, "run.system.websiteBaseline"],
   [WEBSITE_UNCHANGED_OUTPUT, "run.system.websiteUnchanged"],
   [WEBSITE_NOT_TARGET_OUTPUT, "run.system.websiteNotTarget"],
+  [WEBSITE_CONDITION_UNKNOWN_SAME_TEXT_OUTPUT, "run.system.websiteConditionUnknownSameText"],
+  [WEBSITE_CONDITION_UNKNOWN_TOO_SOON_OUTPUT, "run.system.websiteConditionUnknownTooSoon"],
 ]);
 
 /**
