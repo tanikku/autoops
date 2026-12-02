@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getRoutineWithStoredKind: vi.fn(),
   summarizeRunsForWorker: vi.fn(),
   listRunsForWorkerPage: vi.fn(),
+  latestConditionDecision: vi.fn(),
   getUserTimezone: vi.fn(),
   getUserLanguage: vi.fn(),
   getWebsiteSource: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("@/lib/routines", () => ({
 vi.mock("@/lib/runs", () => ({
   summarizeRunsForWorker: mocks.summarizeRunsForWorker,
   listRunsForWorkerPage: mocks.listRunsForWorkerPage,
+  latestConditionDecision: mocks.latestConditionDecision,
 }));
 vi.mock("@/lib/users", () => ({
   getUserTimezone: mocks.getUserTimezone,
@@ -205,6 +207,7 @@ const runPage = (
 
 beforeEach(() => {
   mocks.requireUserId.mockReset().mockResolvedValue("user-1");
+  mocks.latestConditionDecision.mockReset().mockResolvedValue(null);
   mocks.getUserTimezone.mockReset().mockResolvedValue("UTC");
   // English by default, so the assertions below stay about which rows a
   // worker has rather than about what they are called.
@@ -1063,9 +1066,50 @@ describe("worker detail — the initial condition check", () => {
 
   it("an answered check says it is done", async () => {
     website("resolved");
+    mocks.latestConditionDecision.mockResolvedValue("no_match");
 
     expect(await checkState()).toBe("resolved");
     expect(await shown()).toContain("Initial check done");
+    expect(mocks.latestConditionDecision).toHaveBeenCalledWith("worker-1", "user-1");
+  });
+
+  /**
+   * A comparison is recorded, not decided: it is never shown as a match, a miss
+   * or an undecided page waiting to be asked again.
+   */
+  it("a condition that needs a comparison says the page was recorded for it", async () => {
+    website("resolved");
+    mocks.latestConditionDecision.mockResolvedValue("comparison_required");
+
+    const page = await shown();
+
+    expect(await checkState()).toBe("comparison-recorded");
+    expect(page).toContain("Initial record for comparison completed");
+    expect(page).toContain("each change to the page is checked against your condition");
+    expect(page).not.toContain("Initial check done");
+    expect(page).not.toContain("Undecided");
+    expect(page).not.toContain("Condition met");
+    expect(page).not.toContain("Condition not met");
+  });
+
+  it("in Japanese, the comparison record reads as a record", async () => {
+    website("resolved");
+    mocks.latestConditionDecision.mockResolvedValue("comparison_required");
+    mocks.getUserLanguage.mockResolvedValue("ja");
+
+    const page = await shown();
+
+    expect(page).toContain("比較のための初回記録が完了しました");
+    expect(page).toContain("次回以降、ページの変化が指定した条件を満たすか確認します");
+    expect(page).not.toContain("判定不能");
+  });
+
+  it("an undecided check does not look up the last decision", async () => {
+    website("unknown");
+
+    await render();
+
+    expect(mocks.latestConditionDecision).not.toHaveBeenCalled();
   });
 
   it("a state that cannot be read says so", async () => {

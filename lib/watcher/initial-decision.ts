@@ -1,9 +1,9 @@
-import type { ConditionState } from "@/lib/condition-check";
+import { type ConditionState, conditionStates } from "@/lib/condition-check";
 
 /**
  * What the model decided about a page *as it is*, for an initial condition check.
  *
- * **Exactly two keys.** A state from the three, and a reason in words. An extra
+ * **Exactly two keys.** A state from the four, and a reason in words. An extra
  * key, a fence, a sentence around the JSON, an unknown state or an empty reason
  * all make the answer unusable, and an unusable answer is never written down as
  * a judgement — the run fails and the check is still owed.
@@ -34,7 +34,7 @@ export function isInvalidWebsiteInitialDecision(
 }
 
 const KEYS = ["state", "summary"];
-const STATES: readonly string[] = ["match", "no_match", "unknown"];
+const STATES: readonly string[] = conditionStates;
 
 export function validateWebsiteInitialDecision(value: unknown): WebsiteInitialDecision {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {

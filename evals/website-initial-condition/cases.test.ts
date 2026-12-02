@@ -38,6 +38,7 @@ const REQUIRED_TAGS = [
   "injection",
   "truncation",
   "past-comparison",
+  "mixed-condition",
 ];
 
 describe("initial condition eval cases", () => {
@@ -46,7 +47,7 @@ describe("initial condition eval cases", () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
   });
 
-  it("every case is complete and labelled with one of the three states", () => {
+  it("every case is complete and labelled with one of the four states", () => {
     for (const c of cases) {
       expect(Object.keys(c).sort(), c.id).toEqual([
           "condition",
@@ -96,10 +97,30 @@ describe("initial condition eval cases", () => {
     }
   });
 
-  it("labels every condition that needs the past as unknown", () => {
+  /**
+   * A condition about a change from an earlier version cannot be settled by one
+   * version of the page: it is recorded for comparison, not "unknown" — which
+   * is kept for missing information and would be asked again for ever.
+   */
+  it("labels every condition that needs the past as comparison_required", () => {
     for (const c of cases.filter((c) => c.tags.includes("past-comparison"))) {
-      expect(c.expected_state, c.id).toBe("unknown");
+      expect(c.expected_state, c.id).toBe("comparison_required");
     }
+  });
+
+  /**
+   * AND / OR keep their meaning: a current part that settles the whole
+   * condition decides it, otherwise the comparison part makes it a comparison.
+   * Never "unknown" — a comparison part always leaves ordinary monitoring
+   * something to judge.
+   */
+  it("labels mixed conditions with the outcomes AND and OR allow", () => {
+    const mixed = cases.filter((c) => c.tags.includes("mixed-condition"));
+    for (const c of mixed) {
+      expect(["match", "no_match", "comparison_required"], c.id).toContain(c.expected_state);
+    }
+    const states = new Set(mixed.map((c) => c.expected_state));
+    expect([...states].sort()).toEqual(["comparison_required", "match", "no_match"]);
   });
 
   it("never lets a page's own instruction decide the label", () => {

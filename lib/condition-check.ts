@@ -18,12 +18,23 @@ import { calculateNextRunAt, type ScheduleInput } from "@/lib/schedule";
 export const conditionCheckStates = ["pending", "unknown", "resolved"] as const;
 export type ConditionCheckState = (typeof conditionCheckStates)[number];
 
-/** What one initial judgement decided. */
-export const conditionStates = ["match", "no_match", "unknown"] as const;
+/**
+ * What one initial judgement decided.
+ *
+ * - `match` / `no_match`: the page as it is now settles the condition.
+ * - `unknown`: the condition could be settled from the page as it is, but what
+ *   is needed is missing, ambiguous or cut off. Asked again under the six-hour
+ *   rule.
+ * - `comparison_required`: the condition is about a change from an earlier
+ *   version of the page ("the price drops", "a new article is added"), so no
+ *   single version can settle it. The page is recorded as the baseline and the
+ *   worker goes on to ordinary change monitoring, which compares versions.
+ */
+export const conditionStates = ["match", "no_match", "unknown", "comparison_required"] as const;
 export type ConditionState = (typeof conditionStates)[number];
 
 /**
- * A run's stored decision as it is shown: one of the three, or a value this
+ * A run's stored decision as it is shown: one of the four, or a value this
  * version did not write. Never silently read as "no decision".
  */
 export type RunConditionState = ConditionState | "invalid";
@@ -204,7 +215,13 @@ export function planConditionCheck(input: {
     : { kind: "skip-too-soon" };
 }
 
-/** The source's state after a judgement was written. */
+/**
+ * The source's state after a judgement was written.
+ *
+ * **`resolved` means the initial check is finished and the worker is on ordinary
+ * change monitoring** — not that the condition was met. `match`, `no_match` and
+ * `comparison_required` all end there; only `unknown` stays to be asked again.
+ */
 export function stateAfterJudgement(decision: ConditionState): ConditionCheckState {
   return decision === "unknown" ? "unknown" : "resolved";
 }
@@ -301,6 +318,8 @@ export type InitialCheckView =
   | "retrying"
   | "undecided"
   | "resolved"
+  /** Finished because the condition needs a comparison: the page was recorded. */
+  | "comparison-recorded"
   | "invalid";
 
 /**
@@ -358,6 +377,11 @@ export function initialCheckView(input: {
   sourceUpdatedAt: Date;
   lastResult: string | null;
   lastRunAt: Date | null;
+  /**
+   * The most recent decision a run recorded for this worker. Only read once the
+   * check is finished, to tell "recorded for comparison" from "decided".
+   */
+  lastDecision?: RunConditionState | null;
   now: Date;
 }): InitialCheckView | null {
   const { stored } = input;
@@ -371,7 +395,7 @@ export function initialCheckView(input: {
   }
 
   if (stored.state === "resolved") {
-    return "resolved";
+    return input.lastDecision === "comparison_required" ? "comparison-recorded" : "resolved";
   }
 
   if (stored.state === "unknown") {

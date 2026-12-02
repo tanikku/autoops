@@ -88,6 +88,7 @@ import { getWebsiteSource, recordConditionJudgement } from "@/lib/website-source
 import {
   type ConditionCheckState,
   type ConditionState,
+  type RunConditionState,
   planConditionCheck,
   type StoredConditionCheck,
   readStoredConditionCheck,
@@ -446,6 +447,27 @@ export async function summarizeRunsByWorker(
  * worker — the summary is the only thing the detail page reads about runs, and
  * it used to read all of them to work the same four numbers out.
  */
+/**
+ * The most recent decision an initial check recorded for this worker, or null.
+ *
+ * What a finished check's state cannot say on its own: `resolved` is where
+ * `match`, `no_match` and `comparison_required` all end, and the worker page
+ * tells "recorded for comparison" apart from "decided". One row, one column,
+ * scoped to the owner.
+ */
+export async function latestConditionDecision(
+  routineId: string,
+  userId: string,
+): Promise<RunConditionState | null> {
+  const row = await prisma.runHistory.findFirst({
+    where: { routineId, userId, conditionState: { not: null } },
+    orderBy: { startedAt: "desc" },
+    select: { conditionState: true },
+  });
+
+  return row === null ? null : readConditionState(row.conditionState);
+}
+
 export async function summarizeRunsForWorker(
   routineId: string,
   userId: string,
@@ -1661,8 +1683,9 @@ async function processWebsiteChange(
  * that changed any of them while the model was being asked makes the write match
  * nothing, and the whole finalisation — baseline, state, run — is abandoned.
  *
- * **Only a match is told.** No-match and unknown complete quietly; the reason is
- * on the run either way.
+ * **Only a match is told.** No-match, unknown and comparison-required complete
+ * quietly; the reason is on the run either way. A comparison is recorded, not
+ * decided: nothing has changed yet that could be told.
  */
 async function processInitialCondition(
   routineId: string,
@@ -1813,7 +1836,10 @@ async function processInitialCondition(
     }
 
     // The baseline becomes the text that was judged, so the next run compares
-    // against exactly what this decision was about.
+    // against exactly what this decision was about — **except for a comparison
+    // found on a page that has already moved.** Ordinary monitoring takes over
+    // from here, and it is what can judge a change; leaving the baseline where it
+    // was hands it the change since, instead of absorbing that change unjudged.
     if (baseline === null) {
       await createWebsiteSnapshotBaseline(
         source.id,
@@ -1824,7 +1850,10 @@ async function processInitialCondition(
         },
         tx,
       );
-    } else if (inspection.change.state === "unchanged") {
+    } else if (
+      inspection.change.state === "unchanged" ||
+      decision.state === "comparison_required"
+    ) {
       if (!(await markWebsiteSnapshotCheckedIfCurrent(source.id, baseline, judgedAt, tx))) {
         throw new WebsiteStateConflictError(source.id);
       }

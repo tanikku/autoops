@@ -763,3 +763,159 @@ describe("a run that has lost its lease", () => {
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * A condition about a change from an earlier version ("the price drops", "a new
+ * article is added") cannot be settled by one version of the page. The initial
+ * check records the page and hands the worker to ordinary change monitoring —
+ * in one AI call, and without telling anybody anything.
+ */
+describe("a condition that needs a comparison", () => {
+  const recorded = (summary = "The condition compares with an earlier price.") =>
+    decision("comparison_required", summary);
+
+  it("1: on the first check, records the page as the baseline and emails nobody", async () => {
+    mocks.execute.mockResolvedValue(recorded());
+
+    const run = await runRoutine("worker-1");
+
+    expect(run.status).toBe("completed");
+    expect(run.conditionState).toBe("comparison_required");
+    expect(run.output).toBe("The condition compares with an earlier price.");
+    expect(mocks.recordConditionJudgement.mock.calls[0][1].next).toMatchObject({
+      state: "resolved",
+      hash: CURRENT.contentHash,
+    });
+    expect(mocks.createBaseline).toHaveBeenCalledWith(
+      SOURCE.id,
+      expect.objectContaining({ contentHash: CURRENT.contentHash }),
+      TX,
+    );
+    expect(allowance.reserveAiProcessing).toHaveBeenCalledTimes(1);
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyRunOutcome).not.toHaveBeenCalled();
+  });
+
+  it("8: from undecided, on a page that has moved, keeps the old baseline so the change is still judged", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    mocks.getWebsiteSource.mockResolvedValue({
+      ...SOURCE,
+      conditionCheckState: "unknown",
+      conditionCheckedHash: OLD.contentHash,
+      conditionCheckedAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    mocks.getWebsiteSnapshot.mockResolvedValue(snapshotOf(OLD));
+    mocks.execute.mockResolvedValue(recorded());
+
+    const run = await runRoutine("worker-1");
+    vi.useRealTimers();
+
+    expect(run.conditionState).toBe("comparison_required");
+    expect(mocks.recordConditionJudgement.mock.calls[0][1]).toMatchObject({
+      expected: { state: "unknown", hash: OLD.contentHash },
+      next: { state: "resolved", hash: CURRENT.contentHash },
+    });
+    // Not advanced: the next run compares OLD with what the page is then.
+    expect(mocks.advanceIfCurrent).not.toHaveBeenCalled();
+    expect(mocks.markCheckedIfCurrent).toHaveBeenCalledWith(
+      SOURCE.id,
+      expect.objectContaining({ contentHash: OLD.contentHash }),
+      expect.any(Date),
+      TX,
+    );
+    expect(mocks.notifyRunOutcome).not.toHaveBeenCalled();
+  });
+
+  it("a decided answer on a moved page still moves the baseline, as before", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    mocks.getWebsiteSource.mockResolvedValue({
+      ...SOURCE,
+      conditionCheckState: "unknown",
+      conditionCheckedHash: OLD.contentHash,
+      conditionCheckedAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    mocks.getWebsiteSnapshot.mockResolvedValue(snapshotOf(OLD));
+    mocks.execute.mockResolvedValue(decision("no_match"));
+
+    await runRoutine("worker-1");
+    vi.useRealTimers();
+
+    expect(mocks.advanceIfCurrent).toHaveBeenCalled();
+    expect(mocks.markCheckedIfCurrent).not.toHaveBeenCalled();
+  });
+
+  it("11: a run that lost its lease records no comparison and moves nothing", async () => {
+    mocks.execute.mockResolvedValue(recorded());
+    mocks.confirm.mockResolvedValue(false);
+
+    const run = await runRoutine("worker-1");
+
+    expect(run.status).toBe("failed");
+    expect(run.errorMessage).toBe(EXECUTION_LEASE_LOST_MESSAGE);
+    expect(run.conditionState ?? null).toBeNull();
+    expect(mocks.recordConditionJudgement).not.toHaveBeenCalled();
+    expect(mocks.createBaseline).not.toHaveBeenCalled();
+    expect(mocks.notifyRunOutcome).not.toHaveBeenCalled();
+  });
+
+  it("14: a classification that is not one of the four fails the run and records nothing", async () => {
+    mocks.execute.mockResolvedValue(decision("comparison"));
+
+    const run = await runRoutine("worker-1");
+
+    expect(run.status).toBe("failed");
+    expect(run.conditionState).toBeNull();
+    expect(mocks.recordConditionJudgement).not.toHaveBeenCalled();
+    expect(mocks.createBaseline).not.toHaveBeenCalled();
+    expect(mocks.notifyRunOutcome.mock.calls.map(([n]) => n.kind)).not.toContain(
+      "website-condition-met",
+    );
+  });
+
+  describe("after the comparison was recorded", () => {
+    const afterComparison = () => {
+      mocks.getWebsiteSource.mockResolvedValue({
+        ...SOURCE,
+        conditionCheckState: "resolved",
+        conditionCheckedHash: OLD.contentHash,
+        conditionCheckedAt: new Date(),
+      });
+      mocks.getWebsiteSnapshot.mockResolvedValue(snapshotOf(OLD));
+    };
+
+    it("2: a changed page goes to the ordinary change decision at once, with both versions", async () => {
+      afterComparison();
+      mocks.execute.mockResolvedValue(
+        answer(JSON.stringify({ notify: true, summary: "The price dropped from 10,000 to 8,000 yen." })),
+      );
+
+      const run = await runRoutine("worker-1");
+
+      expect(run.status).toBe("completed");
+      expect(run.conditionState).toBeNull();
+      const request = mocks.execute.mock.calls[0][0];
+      expect(request.user).toContain("PREVIOUS:");
+      expect(request.user).toContain(OLD.normalizedContent);
+      expect(request.user).toContain(CURRENT.normalizedContent);
+      // The ordinary path: no initial check, no lease re-checks of its own.
+      expect(mocks.recordConditionJudgement).not.toHaveBeenCalled();
+      expect(mocks.holds).not.toHaveBeenCalled();
+      expect(mocks.advanceIfCurrent).toHaveBeenCalled();
+      expect(mocks.notifyRunOutcome.mock.calls.map(([n]) => n.kind)).toEqual(["website-changed"]);
+    });
+
+    it("4: the same page asks nothing", async () => {
+      afterComparison();
+      mocks.fetchWatchedPage.mockResolvedValue(page("<p>Blue Mug — sold out</p>"));
+
+      const run = await runRoutine("worker-1");
+
+      expect(run.status).toBe("completed");
+      expect(allowance.reserveAiProcessing).not.toHaveBeenCalled();
+      expect(mocks.execute).not.toHaveBeenCalled();
+      expect(mocks.notifyRunOutcome).not.toHaveBeenCalled();
+    });
+  });
+});

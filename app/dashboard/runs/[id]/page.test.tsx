@@ -967,6 +967,36 @@ describe("run detail — an initial condition check", () => {
     ]);
   });
 
+  it("a condition that needs a comparison is shown as recorded, never as a decision", async () => {
+    mocks.getRun.mockResolvedValue(websiteRun("comparison_required"));
+    const tree = await render();
+
+    expect(decision(tree)).toEqual({
+      state: "comparison_required",
+      text: [
+        en["condition.state.heading"],
+        en["condition.state.comparison_required"],
+        en["condition.state.comparisonRequiredNote"],
+      ],
+    });
+    for (const label of ["Condition met", "Condition not met", "Could not be decided"]) {
+      expect(decision(tree)?.text).not.toContain(label);
+    }
+    // The model's reason is still labelled as unverified.
+    expect(labelled(tree)[en["condition.state.reason"]]).toBeDefined();
+  });
+
+  it("in Japanese, the comparison record reads as a record", async () => {
+    mocks.getUserLanguage.mockResolvedValue("ja");
+    mocks.getRun.mockResolvedValue(websiteRun("comparison_required"));
+
+    expect(decision(await render())?.text).toEqual([
+      ja["condition.state.heading"],
+      "比較のための初回記録が完了しました",
+      "初回のページ内容を記録しました。次回以降、ページの変化が指定した条件を満たすか確認します。",
+    ]);
+  });
+
   it("shows the decision in Japanese", async () => {
     mocks.getUserLanguage.mockResolvedValue("ja");
     mocks.getRun.mockResolvedValue(websiteRun("match"));

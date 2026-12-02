@@ -17,6 +17,7 @@ import { getDocumentLanguage } from "@/lib/i18n/server";
 import { isRunOverdue } from "@/lib/overview";
 import { getRoutineWithStoredKind } from "@/lib/routines";
 import {
+  latestConditionDecision,
   listRunsForWorkerPage,
   summarizeRunsForWorker,
   type WorkerRunCursor,
@@ -45,6 +46,10 @@ const CONDITION_CHECK_COPY = {
   retrying: ["condition.check.retrying", "condition.check.retryingNote"],
   undecided: ["condition.check.undecided", "condition.check.undecidedNote"],
   resolved: ["condition.check.resolved", null],
+  "comparison-recorded": [
+    "condition.check.comparisonRecorded",
+    "condition.check.comparisonRecordedNote",
+  ],
   invalid: ["condition.check.invalid", "condition.check.invalidNote"],
 } as const satisfies Record<InitialCheckView, readonly [TranslationKey, TranslationKey | null]>;
 
@@ -241,6 +246,14 @@ export default async function WorkerDetailPage({
         at: source.conditionCheckedAt ?? null,
       })
     : null;
+  // Read only for a finished check: whether it was decided, or recorded so that
+  // ordinary monitoring can compare versions.
+  const lastDecision =
+    storedCheck?.kind === "tracked" &&
+    storedCheck.state === "resolved" &&
+    (worker.targetCondition ?? null) !== null
+      ? await latestConditionDecision(worker.id, userId)
+      : null;
   const checkView =
     source && storedCheck
       ? initialCheckView({
@@ -253,6 +266,7 @@ export default async function WorkerDetailPage({
           sourceUpdatedAt: source.updatedAt,
           lastResult: runSummary.lastResult,
           lastRunAt: runSummary.lastRunAt,
+          lastDecision,
           now,
         })
       : null;

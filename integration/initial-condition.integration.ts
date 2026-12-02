@@ -90,6 +90,17 @@ const MAYBE = "<html><body><h1>Blue Mug</h1><p>Size M: check back soon</p></body
 const IN_STOCK = "<html><body><h1>Blue Mug</h1><p>Size M: in stock</p></body></html>";
 const hashOf = (markup: string) => normalizeWebsiteContent(markup, "text/html").contentHash;
 
+const PRICE_DROP = "Notify when the Blue Mug's price drops from before.";
+const PRICE_10000 = "<html><body><h1>Blue Mug</h1><p>Price: 10,000 yen</p></body></html>";
+const PRICE_8000 = "<html><body><h1>Blue Mug</h1><p>Price: 8,000 yen</p></body></html>";
+const recordedForComparison = () => decision("comparison_required");
+/** The ordinary change decision's answer (`lib/watcher/target-decision.ts`). */
+const changeDecision = (notify: boolean, summary: string) => ({
+  ...decision("match"),
+  text: JSON.stringify({ notify, summary }),
+});
+const changedEmails = () => mocks.notify.mock.calls.filter(([n]) => n.kind === "website-changed");
+
 const HOUR = 60 * 60 * 1000;
 
 function page(markup: string, url = URL_A) {
@@ -140,7 +151,7 @@ async function untilCalled(fn: ReturnType<typeof vi.fn>, times: number) {
   expect(fn.mock.calls.length).toBeGreaterThanOrEqual(times);
 }
 
-async function hire(id: string, overrides: { url?: string } = {}) {
+async function hire(id: string, overrides: { url?: string; condition?: string } = {}) {
   await prisma.routine.create({
     data: {
       id,
@@ -151,7 +162,7 @@ async function hire(id: string, overrides: { url?: string } = {}) {
       status: "active",
       frequency: "daily",
       runAtMinutes: 540,
-      targetCondition: CONDITION,
+      targetCondition: overrides.condition ?? CONDITION,
       emailNotificationsEnabled: true,
       nextRunAt: new Date(),
     },
@@ -204,6 +215,7 @@ describe.runIf(PHASE === "1")("process 1 — an undecided first judgement is wri
   beforeAll(async () => {
     await prisma.user.create({ data: { id: USER, email: `${USER}@example.invalid` } });
     await hire(`${USER}-persist`);
+    await hire(`${USER}-cmp-persist`, { condition: PRICE_DROP });
   });
 
   it("writes unknown, the judged text's hash and the time, and nothing else", async () => {
@@ -219,6 +231,23 @@ describe.runIf(PHASE === "1")("process 1 — an undecided first judgement is wri
     expect(stored.conditionCheckedHash).toBe(hashOf(SOLD_OUT));
     expect(stored.conditionCheckedAt).toBeInstanceOf(Date);
     expect(conditionMet()).toHaveLength(0);
+  });
+
+  it("1/16: a comparison records the first page, finishes the check, and tells nobody", async () => {
+    const ID = `${USER}-cmp-persist`;
+    mocks.fetch.mockResolvedValue(page(PRICE_10000));
+    mocks.execute.mockResolvedValue(recordedForComparison());
+
+    const run = await runRoutine(ID);
+
+    expect(run.status).toBe("completed");
+    expect(run.conditionState).toBe("comparison_required");
+    const stored = await source(ID);
+    expect(stored.conditionCheckState).toBe("resolved");
+    expect(stored.conditionCheckedHash).toBe(hashOf(PRICE_10000));
+    expect((await snapshot(ID))?.contentHash).toBe(hashOf(PRICE_10000));
+    expect(mocks.reserve).toHaveBeenCalledTimes(1);
+    expect(mocks.notify).not.toHaveBeenCalled();
   });
 });
 
@@ -767,6 +796,190 @@ describe.runIf(PHASE === "2")("process 2 — a run that outlived its lease", () 
 
     const after = (await prisma.routine.findUniqueOrThrow({ where: { id: ID } })).updatedAt;
     expect(after.getTime()).toBeGreaterThan(before.getTime());
+  });
+});
+
+/**
+ * R6 — a condition that needs a comparison. Process 1 recorded the first page;
+ * this process reads that back and runs the next checks, which must be ordinary
+ * change monitoring: no six-hour rule, both versions to the model, the change
+ * told the ordinary way.
+ */
+describe.runIf(PHASE === "2")("process 2 — a condition that needs a comparison", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
+  });
+
+  it("16 + 2: read back by a new process, the next change goes to the change decision at once", async () => {
+    const ID = `${USER}-cmp-persist`;
+    const stored = await source(ID);
+    expect(stored.conditionCheckState).toBe("resolved");
+    expect((await prisma.runHistory.findFirstOrThrow({ where: { routineId: ID } })).conditionState).toBe(
+      "comparison_required",
+    );
+    // Well inside six hours of the record.
+    vi.setSystemTime(new Date(stored.conditionCheckedAt!.getTime() + 60_000));
+    mocks.fetch.mockResolvedValue(page(PRICE_8000));
+    mocks.execute.mockResolvedValue(changeDecision(true, "The price dropped from 10,000 to 8,000 yen."));
+
+    const run = await runRoutine(ID);
+
+    expect(run.status).toBe("completed");
+    expect(run.conditionState).toBeNull();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    const request = mocks.execute.mock.calls[0][0];
+    expect(request.user).toContain("PREVIOUS:");
+    expect(request.user).toContain("10,000 yen");
+    expect(request.user).toContain("8,000 yen");
+    expect((await snapshot(ID))?.contentHash).toBe(hashOf(PRICE_8000));
+    expect(await source(ID)).toEqual(stored);
+    expect(changedEmails()).toHaveLength(1);
+    expect(conditionMet()).toHaveLength(0);
+  });
+
+  it("4: after the record, the same page asks nothing", async () => {
+    const ID = `${USER}-cmp-same`;
+    await hire(ID, { condition: PRICE_DROP });
+    mocks.fetch.mockResolvedValue(page(PRICE_10000));
+    mocks.execute.mockResolvedValueOnce(recordedForComparison());
+    await runRoutine(ID);
+    mocks.execute.mockClear();
+    mocks.reserve.mockClear();
+
+    vi.setSystemTime(new Date(Date.now() + 5 * 60_000));
+    const run = await runRoutine(ID);
+
+    expect(run.status).toBe("completed");
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it("3: an article list recorded first, and a new article judged as a change", async () => {
+    const ID = `${USER}-cmp-articles`;
+    const BEFORE = "<html><body><h1>News</h1><ul><li>Dec 1 Holiday hours</li></ul></body></html>";
+    const AFTER = "<html><body><h1>News</h1><ul><li>Dec 3 New library opens</li><li>Dec 1 Holiday hours</li></ul></body></html>";
+    await hire(ID, { condition: "Notify when a new article is added." });
+    mocks.fetch.mockResolvedValueOnce(page(BEFORE));
+    mocks.execute.mockResolvedValueOnce(recordedForComparison());
+    const first = await runRoutine(ID);
+    expect(first.conditionState).toBe("comparison_required");
+
+    vi.setSystemTime(new Date(Date.now() + 5 * 60_000));
+    mocks.fetch.mockResolvedValueOnce(page(AFTER));
+    mocks.execute.mockResolvedValueOnce(changeDecision(true, "A new article was added: New library opens."));
+    const second = await runRoutine(ID);
+
+    expect(second.status).toBe("completed");
+    const request = mocks.execute.mock.calls[1][0];
+    expect(request.user).toContain("PREVIOUS:");
+    expect(request.user).toContain("New library opens");
+    expect(changedEmails()).toHaveLength(1);
+    expect(conditionMet()).toHaveLength(0);
+  });
+
+  it("8: an undecided page judged again as a comparison keeps the old baseline, so the change is still judged", async () => {
+    const ID = `${USER}-cmp-from-unknown`;
+    await hire(ID, { condition: PRICE_DROP });
+    const judgedAt = new Date(Date.now() - 7 * HOUR);
+    const judged = normalizeWebsiteContent(PRICE_10000, "text/html");
+    await prisma.websiteSource.update({
+      where: { id: `${ID}-source` },
+      data: { conditionCheckState: "unknown", conditionCheckedHash: judged.contentHash, conditionCheckedAt: judgedAt },
+    });
+    await prisma.websiteSnapshot.create({
+      data: {
+        websiteSourceId: `${ID}-source`,
+        normalizedContent: judged.normalizedContent,
+        contentHash: judged.contentHash,
+        lastCheckedAt: judgedAt,
+      },
+    });
+    mocks.fetch.mockResolvedValue(page(PRICE_8000));
+    mocks.execute.mockResolvedValueOnce(recordedForComparison());
+
+    const run = await runRoutine(ID);
+
+    expect(run.conditionState).toBe("comparison_required");
+    expect((await source(ID)).conditionCheckState).toBe("resolved");
+    // The baseline still holds the earlier page …
+    expect((await snapshot(ID))?.contentHash).toBe(judged.contentHash);
+    expect(mocks.notify).not.toHaveBeenCalled();
+
+    // … so the very next run judges the change that happened meanwhile.
+    vi.setSystemTime(new Date(Date.now() + 5 * 60_000));
+    mocks.execute.mockResolvedValueOnce(changeDecision(true, "The price dropped from 10,000 to 8,000 yen."));
+    await runRoutine(ID);
+
+    expect(mocks.execute.mock.calls[1][0].user).toContain("PREVIOUS:");
+    expect((await snapshot(ID))?.contentHash).toBe(hashOf(PRICE_8000));
+    expect(changedEmails()).toHaveLength(1);
+  });
+
+  it("11: a run that lost its lease while asked records no comparison and leaves the check owed", async () => {
+    const ID = `${USER}-cmp-lease`;
+    await hire(ID, { condition: PRICE_DROP });
+    mocks.fetch.mockResolvedValue(page(PRICE_10000));
+    const held = heldCall();
+    mocks.execute.mockReturnValueOnce(held.promise);
+
+    const a = runRoutine(ID);
+    await untilCalled(mocks.execute, 1);
+    pastTheLease();
+    held.answer(recordedForComparison());
+    const ran = await a;
+
+    expectLeaseLost(ran);
+    expect((await source(ID)).conditionCheckState).toBe("pending");
+    expect(await snapshot(ID)).toBeNull();
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it("12: a condition edited while a comparison is asked keeps nothing of it", async () => {
+    const ID = `${USER}-cmp-edit`;
+    await hire(ID, { condition: PRICE_DROP });
+    mocks.fetch.mockResolvedValue(page(PRICE_10000));
+    const held = heldCall();
+    mocks.execute.mockReturnValueOnce(held.promise);
+
+    const running = runRoutine(ID);
+    await untilCalled(mocks.execute, 1);
+    vi.setSystemTime(new Date(Date.now() + 1000));
+    await prisma.routine.update({ where: { id: ID }, data: { targetCondition: "Notify when the price is 5,000 yen or less." } });
+    await resetConditionCheck(`${ID}-source`);
+    const afterEdit = await source(ID);
+
+    held.answer(recordedForComparison());
+    const run = await running;
+
+    expect(run.status).toBe("failed");
+    expect(run.conditionState).toBeNull();
+    expect(await source(ID)).toEqual(afterEdit);
+    expect(await snapshot(ID)).toBeNull();
+    // No record and no change is told. The run itself failed on the conflict,
+    // which is told as a failure — as every run overtaken by an edit is.
+    expect(mocks.notify.mock.calls.map(([n]) => n.kind)).toEqual(["failed"]);
+    expect(run.errorMessage).toBe("Website state changed during execution.");
+  });
+
+  it("13: a worker on the old behaviour keeps ordinary change monitoring from its first run", async () => {
+    const ID = `${USER}-cmp-legacy`;
+    await hire(ID, { condition: PRICE_DROP });
+    await prisma.websiteSource.update({ where: { id: `${ID}-source` }, data: { conditionCheckState: null } });
+    mocks.fetch.mockResolvedValueOnce(page(PRICE_10000));
+
+    const first = await runRoutine(ID);
+    expect(first.conditionState).toBeNull();
+    expect(mocks.execute).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(Date.now() + 5 * 60_000));
+    mocks.fetch.mockResolvedValueOnce(page(PRICE_8000));
+    mocks.execute.mockResolvedValueOnce(changeDecision(true, "The price dropped."));
+    await runRoutine(ID);
+
+    expect(mocks.execute.mock.calls[0][0].user).toContain("PREVIOUS:");
+    expect((await source(ID)).conditionCheckState).toBeNull();
   });
 });
 

@@ -234,8 +234,19 @@ to Manual waits for you to run it. Until the check runs, the Worker's page says
 it is **Initial check pending**; that is normal. Only if it is still
 waiting about ten minutes after it was due does the page say **Initial check is late**.
 
-**If AI cannot decide**, the Worker shows **Undecided** and asks
-again only when both are true:
+**A condition about a change from before** — "when the price drops", "when a
+new article is added", "when a new plan appears" — cannot be decided from one
+look at the page. For these, the first check records the page as it is (the
+Worker shows **Initial record for comparison completed**, and no email is
+sent), and from the next check on, each change to the page is checked against
+your condition, the same way as for any Worker. This happens in the same one
+unit of AI processing; nothing is asked twice. A condition such as "when a room
+becomes bookable" or "when it is back in stock" is not one of these: it is
+checked against the page as it is now.
+
+**If AI cannot decide for lack of information** (the date is not published
+yet, the size is not shown, the page was cut off), the Worker shows
+**Undecided** and asks again only when both are true:
 
 - the page text differs from the text it judged, and
 - at least six hours have passed since it judged.
@@ -652,6 +663,7 @@ second recipient.
 | The page had not changed | No |
 | The first check of a Worker without a condition, which records what the page looks like now | No |
 | The first check of a Worker created with a condition, when the AI decides the page already meets it | **Yes** — with the AI's reason |
+| The first check of a Worker whose condition needs a comparison, which records the page | No |
 | A Worker that runs a prompt finishes | **Yes** — with what it produced |
 | A run fails | **Yes** |
 

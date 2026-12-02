@@ -26,6 +26,8 @@ const CONDITION_STATE_KEYS = {
   match: "condition.state.match",
   no_match: "condition.state.no_match",
   unknown: "condition.state.unknown",
+  // Recorded, not decided: never shown as a match or a miss.
+  comparison_required: "condition.state.comparison_required",
   // A stored value this version did not write: said, never passed off as a decision.
   invalid: "condition.state.invalid",
 } as const satisfies Record<RunConditionState, TranslationKey>;
@@ -249,6 +251,11 @@ export default async function RunDetailPage({
               <p className="mt-1 text-sm font-medium">
                 {t(language, CONDITION_STATE_KEYS[run.conditionState])}
               </p>
+              {run.conditionState === "comparison_required" ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(language, "condition.state.comparisonRequiredNote")}
+                </p>
+              ) : null}
             </div>
           ) : null}
           <OutputBlock

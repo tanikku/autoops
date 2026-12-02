@@ -1865,6 +1865,9 @@ Notes for the report:
   "condition.state.match": "Condition met",
   "condition.state.no_match": "Condition not met",
   "condition.state.unknown": "Could not be decided",
+  "condition.state.comparison_required": "Initial record for comparison completed",
+  "condition.state.comparisonRequiredNote":
+    "The page as it is now has been recorded. From the next check on, each change to the page is checked against your condition.",
   "condition.state.invalid": "The recorded decision cannot be read",
   "condition.state.heading": "Initial condition check",
   "condition.state.reason": "Reason (written by AI from the page text; not verified by Koqentra)",
@@ -1887,11 +1890,14 @@ Notes for the report:
   "condition.check.undecidedNote":
     "The last check ({time}) could not decide. It is judged again only when the page text has changed and at least 6 hours have passed — on a scheduled or a manual run alike. 6 hours is a minimum, not a time it is guaranteed to happen.",
   "condition.check.resolved": "Initial check done",
+  "condition.check.comparisonRecorded": "Initial record for comparison completed",
+  "condition.check.comparisonRecordedNote":
+    "The page as it is now has been recorded. From the next check on, each change to the page is checked against your condition.",
   "condition.check.invalid": "The condition check state cannot be read",
   "condition.check.invalidNote":
     "Runs of this worker stop before checking the page until this is fixed. Changing the page address or the condition starts the check again.",
   "condition.create.note":
-    "With a condition, the worker's first check reads the page as it is and asks AI whether the condition is already met. This uses one unit of AI processing, and another each time a check has to be tried again. If AI cannot decide, it is asked again only after the page text has changed and at least 6 hours have passed; running the worker by hand does not make it ask sooner. Changing the page address or the condition makes the worker check again on the next scheduled check. If the condition is met and email is on for this worker and allowed by your plan, you are emailed. Whether a page can be read, and whether AI decides correctly, is not guaranteed.",
+    "With a condition, the worker's first check reads the page as it is and asks AI whether the condition is already met. This uses one unit of AI processing, and another each time a check has to be tried again. A condition that needs a comparison with earlier (\"when the price drops\") is recorded on the first check, and from then on each change to the page is checked against it. If AI cannot decide for lack of information, it is asked again only after the page text has changed and at least 6 hours have passed; running the worker by hand does not make it ask sooner. Changing the page address or the condition makes the worker check again on the next scheduled check. If the condition is met and email is on for this worker and allowed by your plan, you are emailed. Whether a page can be read, and whether AI decides correctly, is not guaranteed.",
   "preview.stale": "The address or words changed after the check. Check again to see the current page.",
 } as const;
 

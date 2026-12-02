@@ -165,7 +165,8 @@ export const MAX_INITIAL_PAGE_CHARS = 24_000;
 const INITIAL_TRUNCATION_NOTE = `NOTE:
 The page text was truncated because it exceeded Koqentra's processing limit.
 What follows is only the beginning of the page. If the information needed to
-decide is not in it, answer "unknown".`;
+decide is not in it, answer "unknown" — unless the condition is a comparison,
+which is "comparison_required" either way.`;
 
 /**
  * How an initial check is asked to answer.
@@ -173,27 +174,38 @@ decide is not in it, answer "unknown".`;
  * **A different question from a change.** A change asks "is this the change the
  * owner waits for"; this asks "is the page, as it is now, in the state the owner
  * waits for". The condition is often written as an arrival ("when it becomes
- * available"); it is read here as the state that arrival leads to ("available"),
- * and a condition that can only be answered by comparing with an earlier version
- * of the page is answered "unknown" rather than guessed.
+ * available"); it is read here as the state that arrival leads to ("available").
  *
- * **Unknown is an answer, not a failure.** Missing, ambiguous or truncated
- * information is "unknown"; it is never "no_match", which needs the information
- * to be present and to say no.
+ * **Four answers, and two kinds of "cannot say".** A condition that is about a
+ * change from an earlier version ("the price drops", "a new article is added")
+ * can never be settled by one version of the page: that is
+ * `comparison_required`, and the worker goes on to ordinary change monitoring,
+ * which does compare versions. A condition that one version *could* settle, but
+ * whose information is missing, ambiguous or cut off, is `unknown`, and is asked
+ * again later. Neither is ever "no_match", which needs the information to be
+ * present and to say no.
+ *
+ * **AND and OR keep their meaning.** A comparison part never makes a "match"; a
+ * current-state part that settles the whole condition on its own still does.
  */
 const INITIAL_DECISION_INSTRUCTION = `Decide whether the page, as it is now, is in the state the owner is waiting for.
 
 - Judge only the CURRENT PAGE text below. There is no earlier version to compare with.
-- Read a condition written as a change ("when it becomes available", "when it is restocked") as the state it leads to ("available", "in stock").
-- If the condition can only be decided by comparing with an earlier version of the page (for example "when the price drops", "when something new is added"), answer "unknown".
+- Read a condition written as a change of state ("when it becomes available", "when it is restocked", "when a room becomes bookable") as the state it leads to ("available", "in stock", "bookable"). Wording like "when it becomes" does not by itself make a condition a comparison.
+- A condition is a comparison when it can only be true relative to an earlier version of the page: a price or number that drops, rises, increases or decreases compared with before; an article, plan or item that is new or has been added; something that was there before and has been removed; or "when the page changes".
 - Identify the exact target the condition names: the product, variant, colour, size, date, room type, plan and price limit. Information about a different target does not count.
-- "match": the text clearly shows the target is in the waited-for state.
-- "no_match": the text clearly shows the target, and shows it is not in that state.
-- "unknown": the target or the information needed is missing, ambiguous, contradictory, or may be in the part of the page that was cut off.
+- "match": the text clearly shows the whole condition is met as the page is now.
+- "no_match": the text clearly shows the target, and shows the whole condition is not met as the page is now.
+- "comparison_required": the condition is a comparison, so the current page alone cannot show whether it is met.
+- "unknown": the condition is not a comparison, but the target or the information needed is missing, ambiguous, contradictory, or may be in the part of the page that was cut off.
+- A condition with several parts keeps its AND / OR meaning. When one part is a comparison:
+  - "A and B": if the page clearly shows the other part is not met, answer "no_match"; otherwise answer "comparison_required".
+  - "A or B": if the page clearly shows the other part is met, answer "match"; otherwise answer "comparison_required".
+- Never answer "match" because of a part that needs a comparison.
 - Use only what the page text says. Do not add facts, prices, dates or availability that are not written there.
 - "summary" gives the reason, citing what the page says, in the language of the user-configured task.
 
-Answer with a single JSON object and nothing else: exactly the keys "state" ("match", "no_match" or "unknown") and "summary" (a non-empty string). No other keys, no Markdown, no code fence, no text before or after it.`;
+Answer with a single JSON object and nothing else: exactly the keys "state" ("match", "no_match", "unknown" or "comparison_required") and "summary" (a non-empty string). No other keys, no Markdown, no code fence, no text before or after it.`;
 
 /**
  * Builds the request for an initial condition check: the page as it is, and the

@@ -405,6 +405,7 @@ forms. Every worker that existed before it did keeps behaving exactly as it did.
 | --- | --- | --- |
 | First check, which establishes a baseline | **No** | — |
 | First check of a worker hired with a target condition, judged as already met | **Yes** | — |
+| First check of a worker hired with a condition that needs a comparison (the page is recorded, and later changes are judged as usual) | **No** | — |
 | The page had not changed | **No** | — |
 | The page changed and was summarised | **Yes** | — |
 | The run completed | — | **Yes**, even with an empty answer |

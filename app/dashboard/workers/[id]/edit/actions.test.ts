@@ -2392,6 +2392,36 @@ describe("updateRoutineAction — the initial condition check", () => {
       expectImmediatePreserving(calculateNextRunAt(schedule, NOW)!, schedule);
     });
 
+    /**
+     * A condition that needs a comparison is a condition like any other to an
+     * edit: changing to or from one owes the check again, judged with the new
+     * words by the next tick — the check then decides which kind it is.
+     */
+    it.each([
+      ["a comparison to a current state", "resolved", "Notify when the price drops from before.", "Notify when the price is 5,000 yen or less."],
+      ["a current state to a comparison", "resolved", CONDITION, "Notify when the price drops from before."],
+      ["an undecided page to a comparison", "unknown", CONDITION, "Notify when a new article is added."],
+    ])("%s resets the check and is run by the next tick", async (_name, state, from, to) => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ targetCondition: from }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn(state));
+
+      await save(fields({ targetCondition: to }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved().targetCondition).toBe(to);
+      expectImmediatePreserving(KEPT);
+    });
+
+    it("removing a comparison condition stops the check", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ targetCondition: "Notify when the price drops from before." }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ targetCondition: "" }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
     it("a state that cannot be read is put back to pending by an edit to the condition", async () => {
       mocks.getRoutineForEdit.mockResolvedValue(watcher());
       mocks.getWebsiteSource.mockResolvedValue({ ...sourceIn(null), conditionCheckState: "checking" });
