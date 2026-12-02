@@ -189,7 +189,8 @@ The examples come in two groups, because there are two kinds of Worker.
 
 These make a **Website Worker**. Koqentra checks the page on the schedule you
 choose, and only involves AI when the page has actually changed — then it tells
-you what changed.
+you what changed. The one exception is the first check of a Worker created with
+a condition, below.
 
 | Template | Watches | You get, when it changes |
 | --- | --- | --- |
@@ -206,6 +207,58 @@ save without it.
 **It watches that one page and nothing else.** Koqentra does not search the web,
 follow links, or collect from anywhere else. See
 [section 2](#2-what-koqentra-can-and-cannot-do).
+
+### A condition checked on the first run
+
+**This applies only to Website Workers created with a condition from now on.**
+Workers that already existed, and Workers without a condition, keep recording
+the page on their first check without asking AI — editing or switching them on
+again does not change that.
+
+**The first check asks AI whether the page already meets your condition.** If
+it does, and the Worker has email notifications on and your plan includes
+email, you get one message with the AI's reason. The reason is the AI's reading
+of the page and has not been verified by Koqentra; nothing here guarantees the
+answer is right.
+
+**It uses one unit of your AI allowance**, and another each time a check that
+reached the AI fails and is tried on a later run (an unreachable model, or an
+answer Koqentra could not use). A check refused for too little allowance uses
+nothing. A failed check is shown as a failed run — it is not the same as
+"undecided".
+
+**When it is scheduled.** An active Worker is checked by the next scheduled run
+after you create it, usually within a few minutes, without moving its normal
+schedule. A Draft or Paused Worker waits until you switch it on; a Worker set
+to Manual waits for you to run it. Until the check runs, the Worker's page says
+it is **Initial check pending**; that is normal. Only if it is still
+waiting about ten minutes after it was due does the page say **Initial check is late**.
+
+**A condition about a change from before** — "when the price drops", "when a
+new article is added", "when a new plan appears" — cannot be decided from one
+look at the page. For these, the first check records the page as it is (the
+Worker shows **Initial record for comparison completed**, and no email is
+sent), and from the next check on, each change to the page is checked against
+your condition, the same way as for any Worker. This happens in the same one
+unit of AI processing; nothing is asked twice. A condition such as "when a room
+becomes bookable" or "when it is back in stock" is not one of these: it is
+checked against the page as it is now.
+
+**If AI cannot decide for lack of information** (the date is not published
+yet, the size is not shown, the page was cut off), the Worker shows
+**Undecided** and asks again only when both are true:
+
+- the page text differs from the text it judged, and
+- at least six hours have passed since it judged.
+
+Six hours is the shortest gap, not a promise: if the page does not change, it
+is not asked again at all. Running the Worker by hand follows the same rule and
+cannot make it decide sooner. A run that skips asking says so; it does not mean
+the condition was not met.
+
+**Changing the address or the condition starts the check again** — at the next
+scheduled run for an active Worker. Each change can use one more unit. Changing
+the name or the instructions does not. Removing the condition stops the check.
 
 ### Have AI do a job regularly
 
@@ -608,7 +661,9 @@ second recipient.
 | --- | --- |
 | A Worker watching a page finds it changed | **Yes** — with what the AI made of the change |
 | The page had not changed | No |
-| The first check, which records what the page looks like now | No |
+| The first check of a Worker without a condition, which records what the page looks like now | No |
+| The first check of a Worker created with a condition, when the AI decides the page already meets it | **Yes** — with the AI's reason |
+| The first check of a Worker whose condition needs a comparison, which records the page | No |
 | A Worker that runs a prompt finishes | **Yes** — with what it produced |
 | A run fails | **Yes** |
 

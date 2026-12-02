@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 /**
@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getRoutineWithStoredKind: vi.fn(),
   summarizeRunsForWorker: vi.fn(),
   listRunsForWorkerPage: vi.fn(),
+  latestConditionDecision: vi.fn(),
   getUserTimezone: vi.fn(),
   getUserLanguage: vi.fn(),
   getWebsiteSource: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("@/lib/routines", () => ({
 vi.mock("@/lib/runs", () => ({
   summarizeRunsForWorker: mocks.summarizeRunsForWorker,
   listRunsForWorkerPage: mocks.listRunsForWorkerPage,
+  latestConditionDecision: mocks.latestConditionDecision,
 }));
 vi.mock("@/lib/users", () => ({
   getUserTimezone: mocks.getUserTimezone,
@@ -183,6 +185,9 @@ const SOURCE = {
   id: "source-1",
   routineId: "worker-1",
   url: "https://example.com/news",
+  conditionCheckState: null,
+  conditionCheckedHash: null,
+  conditionCheckedAt: null,
   createdAt: NOW,
   updatedAt: NOW,
 };
@@ -202,6 +207,7 @@ const runPage = (
 
 beforeEach(() => {
   mocks.requireUserId.mockReset().mockResolvedValue("user-1");
+  mocks.latestConditionDecision.mockReset().mockResolvedValue(null);
   mocks.getUserTimezone.mockReset().mockResolvedValue("UTC");
   // English by default, so the assertions below stay about which rows a
   // worker has rather than about what they are called.
@@ -920,5 +926,231 @@ describe("worker detail — the other kinds are unchanged", () => {
     expect(mocks.getDiscoverySource).not.toHaveBeenCalled();
     expect(shown).toContain("Watched page");
     expect(shown).not.toContain("Where it looks");
+  });
+});
+
+/**
+ * Where the initial condition check stands — from the source's columns and the
+ * run summary, never from a run's output — and what that does to "overdue".
+ * The clock is fixed so the grace has an exact edge.
+ */
+describe("worker detail — the initial condition check", () => {
+  const CONDITION = "Size M can be bought.";
+  const MIN = 60 * 1000;
+  const JUDGED = new Date(NOW.getTime() - 3 * 60 * MIN);
+  const shown = async () => text(await render()).join(" ");
+  const checkState = async () => {
+    const found: unknown[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      const props = (node as { props?: Record<string, unknown> } | null)?.props;
+      if (!props) return;
+      if ("data-condition-check" in props) found.push(props["data-condition-check"]);
+      Object.values(props).forEach(walk);
+    };
+    walk(await render());
+    return found[0] ?? null;
+  };
+
+  function website(
+    state: string | null,
+    overrides: Record<string, unknown> = {},
+    sourceOverrides: Record<string, unknown> = {},
+  ) {
+    const judged = state === "unknown" || state === "resolved";
+    mocks.getRoutineWithStoredKind.mockResolvedValue({
+      routine: worker({
+        kind: "website",
+        targetCondition: CONDITION,
+        status: "active",
+        frequency: "daily",
+        nextRunAt: new Date(NOW.getTime() + 60 * MIN),
+        updatedAt: new Date(NOW.getTime() - 60 * MIN),
+        ...overrides,
+      }),
+      kind: "website",
+    });
+    mocks.getWebsiteSource.mockResolvedValue({
+      ...SOURCE,
+      conditionCheckState: state,
+      conditionCheckedHash: judged ? "h1" : null,
+      conditionCheckedAt: judged ? JUDGED : null,
+      updatedAt: new Date(NOW.getTime() - 60 * MIN),
+      ...sourceOverrides,
+    });
+  }
+  /** Owed, switched on `ago` ms before now, slot at that moment. */
+  function owedSince(ago: number) {
+    const at = new Date(NOW.getTime() - ago);
+    website("pending", { nextRunAt: at, updatedAt: at });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("the ordinary wait for the next tick is a pending check, not overdue", async () => {
+    owedSince(2 * MIN);
+    const page = await shown();
+
+    expect(await checkState()).toBe("waiting");
+    expect(page).toContain("Initial check pending");
+    expect(page).toContain("The time is not guaranteed.");
+    expect(page).not.toContain("Scheduled run is overdue");
+  });
+
+  it("just inside the grace: still waiting", async () => {
+    owedSince(10 * MIN - 1000);
+
+    expect(await checkState()).toBe("waiting");
+    expect(await shown()).not.toContain("Scheduled run is overdue");
+  });
+
+  it("from the edge of the grace: late, and overdue as it always was", async () => {
+    owedSince(10 * MIN);
+    const page = await shown();
+
+    expect(await checkState()).toBe("delayed");
+    expect(page).toContain("Initial check is late");
+    expect(page).toContain("Scheduled run is overdue");
+  });
+
+  it("long overdue: late, never explained away", async () => {
+    owedSince(6 * 60 * MIN);
+
+    expect(await checkState()).toBe("delayed");
+    expect(await shown()).toContain("Scheduled run is overdue");
+  });
+
+  it("a run in progress is checking", async () => {
+    owedSince(MIN);
+    mocks.summarizeRunsForWorker.mockResolvedValue({
+      totalRuns: 1,
+      totalFailures: 0,
+      lastResult: "running",
+      lastRunAt: NOW,
+    });
+
+    expect(await checkState()).toBe("checking");
+    expect(await shown()).toContain("Checking the page against your condition");
+  });
+
+  it("a first attempt that failed is shown as not finished, beside the ordinary failure", async () => {
+    website("pending");
+    mocks.summarizeRunsForWorker.mockResolvedValue({
+      totalRuns: 1,
+      totalFailures: 1,
+      lastResult: "failed",
+      lastRunAt: new Date(NOW.getTime() - 5 * MIN),
+    });
+
+    expect(await checkState()).toBe("retrying");
+    expect(await shown()).toContain("Initial check did not finish");
+  });
+
+  it("an undecided check says when it was last judged and the six-hour rule", async () => {
+    website("unknown");
+    const page = await shown();
+
+    expect(await checkState()).toBe("undecided");
+    expect(page).toContain("Undecided");
+    expect(page).toContain("at least 6 hours have passed");
+    expect(page).toContain("6 hours is a minimum");
+    expect(page).not.toContain("Condition not met");
+    expect(page).not.toContain("Initial check done");
+  });
+
+  it("an answered check says it is done", async () => {
+    website("resolved");
+    mocks.latestConditionDecision.mockResolvedValue("no_match");
+
+    expect(await checkState()).toBe("resolved");
+    expect(await shown()).toContain("Initial check done");
+    expect(mocks.latestConditionDecision).toHaveBeenCalledWith("worker-1", "user-1");
+  });
+
+  /**
+   * A comparison is recorded, not decided: it is never shown as a match, a miss
+   * or an undecided page waiting to be asked again.
+   */
+  it("a condition that needs a comparison says the page was recorded for it", async () => {
+    website("resolved");
+    mocks.latestConditionDecision.mockResolvedValue("comparison_required");
+
+    const page = await shown();
+
+    expect(await checkState()).toBe("comparison-recorded");
+    expect(page).toContain("Initial record for comparison completed");
+    expect(page).toContain("each change to the page is checked against your condition");
+    expect(page).not.toContain("Initial check done");
+    expect(page).not.toContain("Undecided");
+    expect(page).not.toContain("Condition met");
+    expect(page).not.toContain("Condition not met");
+  });
+
+  it("in Japanese, the comparison record reads as a record", async () => {
+    website("resolved");
+    mocks.latestConditionDecision.mockResolvedValue("comparison_required");
+    mocks.getUserLanguage.mockResolvedValue("ja");
+
+    const page = await shown();
+
+    expect(page).toContain("比較のための初回記録が完了しました");
+    expect(page).toContain("次回以降、ページの変化が指定した条件を満たすか確認します");
+    expect(page).not.toContain("判定不能");
+  });
+
+  it("an undecided check does not look up the last decision", async () => {
+    website("unknown");
+
+    await render();
+
+    expect(mocks.latestConditionDecision).not.toHaveBeenCalled();
+  });
+
+  it("a state that cannot be read says so", async () => {
+    website("checking");
+
+    expect(await checkState()).toBe("invalid");
+    expect(await shown()).toContain("The condition check state cannot be read");
+  });
+
+  it("a draft waits to be switched on; a manual worker for its owner", async () => {
+    website("pending", { status: "draft" });
+    expect(await checkState()).toBe("awaiting-activation");
+
+    website("pending", { frequency: "manual", nextRunAt: null });
+    expect(await checkState()).toBe("awaiting-manual");
+  });
+
+  it("in Japanese", async () => {
+    mocks.getUserLanguage.mockResolvedValue("ja");
+    owedSince(2 * MIN);
+    expect(await shown()).toContain("初回確認待ち");
+
+    owedSince(10 * MIN);
+    expect(await shown()).toContain("初回確認が遅れています");
+
+    website("unknown");
+    expect(await shown()).toContain("6時間以上たった場合にだけ再判定します");
+  });
+
+  it("a worker on the old behaviour shows nothing about it, and its overdue is unchanged", async () => {
+    website(null, { nextRunAt: new Date(NOW.getTime() - 2 * MIN), updatedAt: new Date(NOW.getTime() - 2 * MIN) });
+    const page = await shown();
+
+    expect(await checkState()).toBeNull();
+    expect(page).not.toContain("Initial check");
+    expect(page).toContain("Scheduled run is overdue");
+  });
+
+  it("a worker whose condition was removed shows nothing about it", async () => {
+    website("pending", { targetCondition: null });
+
+    expect(await checkState()).toBeNull();
   });
 });

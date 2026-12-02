@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { type DbClient, prisma } from "@/lib/prisma";
 
 /**
  * Taking and giving back the right to execute a worker.
@@ -209,4 +209,90 @@ export async function releaseExecutionLease(
     console.error("[lease] could not release", routineId, error);
     return "failed";
   }
+}
+
+/**
+ * What a run that lost its lease records about itself, and the only thing it
+ * records. Stored as it is, like every other fixed failure sentence.
+ */
+export const EXECUTION_LEASE_LOST_MESSAGE =
+  "This run outlived its claim on the worker, so its result was not recorded.";
+
+/** Thrown inside a finalization whose run no longer holds the lease. */
+export class ExecutionLeaseLostError extends Error {
+  readonly routineId: string;
+
+  constructor(routineId: string) {
+    super(`Worker ${routineId} is no longer held by this run.`);
+    this.name = "ExecutionLeaseLostError";
+    this.routineId = routineId;
+  }
+}
+
+export function isExecutionLeaseLost(error: unknown): boolean {
+  return error instanceof ExecutionLeaseLostError;
+}
+
+/**
+ * Whether `token` still holds the worker's lease, and it has not lapsed.
+ *
+ * **A read, to avoid work that would be wasted — not a guarantee.** The lease
+ * can lapse the moment after this answers, so it is asked immediately before a
+ * step worth not taking (spending AI allowance, calling the model). What makes a
+ * result safe to keep is `confirmExecutionLease`, inside the write itself.
+ *
+ * The owner matching is not enough: a lease past its time is lapsed even when
+ * nobody has taken it yet. The application's clock, as `acquireExecutionLease`.
+ */
+export async function holdsExecutionLease(
+  routineId: string,
+  token: string,
+): Promise<boolean> {
+  const held = await prisma.routine.count({
+    where: { id: routineId, executionOwner: token, executionLeaseUntil: { gt: new Date() } },
+  });
+
+  return held === 1;
+}
+
+/**
+ * Inside a transaction: whether `token` still holds the lease, **with the row
+ * locked until the transaction ends**.
+ *
+ * The owner is matched by a conditional `UPDATE` that writes the owner back
+ * unchanged — a write, so it takes the row lock and, after waiting for one,
+ * re-reads the row it is about to change. Nobody can take the lease over (that
+ * is an `UPDATE` of the same row) until this transaction commits or rolls back,
+ * so a result written after this answers `true` cannot land beside a newer run.
+ *
+ * **The time is read after the lock is held**, not before: a wait for the lock
+ * is time in which the lease can lapse, and a time read before it would let a
+ * lapsed lease pass. Lapsed counts even when the owner is still this token.
+ *
+ * The `UPDATE` moves `Routine.updatedAt`, exactly as acquiring and releasing
+ * the lease already do.
+ */
+export async function confirmExecutionLease(
+  tx: DbClient,
+  routineId: string,
+  token: string,
+): Promise<boolean> {
+  const { count } = await tx.routine.updateMany({
+    where: { id: routineId, executionOwner: token },
+    data: { executionOwner: token },
+  });
+  if (count !== 1) {
+    return false;
+  }
+
+  const row = await tx.routine.findUnique({
+    where: { id: routineId },
+    select: { executionLeaseUntil: true },
+  });
+  const checkedAt = new Date();
+
+  return (
+    row?.executionLeaseUntil != null &&
+    row.executionLeaseUntil.getTime() > checkedAt.getTime()
+  );
 }

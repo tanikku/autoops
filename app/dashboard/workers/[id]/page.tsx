@@ -17,6 +17,7 @@ import { getDocumentLanguage } from "@/lib/i18n/server";
 import { isRunOverdue } from "@/lib/overview";
 import { getRoutineWithStoredKind } from "@/lib/routines";
 import {
+  latestConditionDecision,
   listRunsForWorkerPage,
   summarizeRunsForWorker,
   type WorkerRunCursor,
@@ -26,6 +27,31 @@ import { getUserLanguage, getUserTimezone } from "@/lib/users";
 import { getDiscoverySource } from "@/lib/discovery/repository";
 import { getWebsiteSource } from "@/lib/website-sources";
 import type { RoutineFrequency, RoutineKind, RoutineStatus } from "@/types";
+import {
+  initialCheckView,
+  type InitialCheckView,
+  readStoredConditionCheck,
+} from "@/lib/condition-check";
+
+/** What each initial-check view is called, and the note beside it (if any). */
+const CONDITION_CHECK_COPY = {
+  waiting: ["condition.check.waiting", "condition.check.waitingNote"],
+  "awaiting-activation": [
+    "condition.check.awaitingActivation",
+    "condition.check.awaitingActivationNote",
+  ],
+  "awaiting-manual": ["condition.check.awaitingManual", "condition.check.awaitingManualNote"],
+  checking: ["condition.check.checking", null],
+  delayed: ["condition.check.delayed", "condition.check.delayedNote"],
+  retrying: ["condition.check.retrying", "condition.check.retryingNote"],
+  undecided: ["condition.check.undecided", "condition.check.undecidedNote"],
+  resolved: ["condition.check.resolved", null],
+  "comparison-recorded": [
+    "condition.check.comparisonRecorded",
+    "condition.check.comparisonRecordedNote",
+  ],
+  invalid: ["condition.check.invalid", "condition.check.invalidNote"],
+} as const satisfies Record<InitialCheckView, readonly [TranslationKey, TranslationKey | null]>;
 
 /**
  * The title and description in the language the screen itself is in.
@@ -211,7 +237,43 @@ export default async function WorkerDetailPage({
   // One reading of the clock for the whole page, as the dashboard does.
   const now = new Date();
   const health = summarizeRuns(runSummary, now);
-  const overdue = isRunOverdue(worker, now);
+  // **Where the initial check stands, from its own columns and the run summary**
+  // — never from what a run wrote. Null for every worker that is not on it.
+  const storedCheck = source
+    ? readStoredConditionCheck({
+        state: source.conditionCheckState ?? null,
+        hash: source.conditionCheckedHash ?? null,
+        at: source.conditionCheckedAt ?? null,
+      })
+    : null;
+  // Read only for a finished check: whether it was decided, or recorded so that
+  // ordinary monitoring can compare versions.
+  const lastDecision =
+    storedCheck?.kind === "tracked" &&
+    storedCheck.state === "resolved" &&
+    (worker.targetCondition ?? null) !== null
+      ? await latestConditionDecision(worker.id, userId)
+      : null;
+  const checkView =
+    source && storedCheck
+      ? initialCheckView({
+          stored: storedCheck,
+          targetCondition: worker.targetCondition ?? null,
+          status: worker.status,
+          frequency: worker.frequency,
+          nextRunAt: worker.nextRunAt,
+          routineUpdatedAt: worker.updatedAt,
+          sourceUpdatedAt: source.updatedAt,
+          lastResult: runSummary.lastResult,
+          lastRunAt: runSummary.lastRunAt,
+          lastDecision,
+          now,
+        })
+      : null;
+  // **The ordinary wait for the next cron tick is not shown as overdue** — only
+  // for an owed initial check, and only within `INITIAL_CHECK_GRACE_MS`. Past
+  // that, and for every other worker, overdue is exactly what it always was.
+  const overdue = isRunOverdue(worker, now) && checkView !== "waiting";
 
   return (
     <div className="flex flex-1 flex-col bg-background">
@@ -377,6 +439,27 @@ export default async function WorkerDetailPage({
                 {/* The address is the worker's, not the product's: it is the
                     stored canonical string in either language. */}
                 <p className="mt-2 text-sm break-all">{source.url}</p>
+
+                {/* **Where the initial check stands.** Beside, not instead of,
+                    the overdue notice and the run history: a delay and a failure
+                    are shown where they always are, and this only says what they
+                    mean for the check. */}
+                {checkView !== null ? (
+                  <div className="mt-4" data-condition-check={checkView}>
+                    <p className="text-sm font-medium">
+                      {t(language, CONDITION_CHECK_COPY[checkView][0])}
+                    </p>
+                    {CONDITION_CHECK_COPY[checkView][1] !== null ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t(language, CONDITION_CHECK_COPY[checkView][1], {
+                          time: source.conditionCheckedAt
+                            ? formatDateTimeWithSeconds(source.conditionCheckedAt, timezone)
+                            : "",
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <h2 className="mt-6 text-sm font-medium tracking-tight">
                   {t(language, "worker.changeInstructions")}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { advanceSchedule, calculateNextRunAt } from "@/lib/schedule";
 
 /**
  * Saving an edit, and the prompt contract it has to enforce.
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getUserLanguage: vi.fn(),
   getWebsiteSource: vi.fn(),
   updateWebsiteSourceUrl: vi.fn(),
+  resetConditionCheck: vi.fn(),
   deleteWebsiteSnapshot: vi.fn(),
   createDiscoveryProvider: vi.fn(),
   getDiscoverySource: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock("@/lib/users", () => ({
 vi.mock("@/lib/website-sources", () => ({
   getWebsiteSource: mocks.getWebsiteSource,
   updateWebsiteSourceUrl: mocks.updateWebsiteSourceUrl,
+  resetConditionCheck: mocks.resetConditionCheck,
 }));
 vi.mock("@/lib/website-snapshots", () => ({
   deleteWebsiteSnapshot: mocks.deleteWebsiteSnapshot,
@@ -174,6 +177,7 @@ beforeEach(() => {
   mocks.updateRoutine.mockReset().mockResolvedValue(stored());
   mocks.getWebsiteSource.mockReset().mockResolvedValue(null);
   mocks.updateWebsiteSourceUrl.mockReset().mockResolvedValue(true);
+  mocks.resetConditionCheck.mockReset().mockResolvedValue(undefined);
   mocks.deleteWebsiteSnapshot.mockReset().mockResolvedValue(1);
   mocks.createDiscoveryProvider.mockReset().mockReturnValue({
     available: true,
@@ -2230,5 +2234,290 @@ describe("updateRoutineAction — template origin", () => {
 
     expect(result?.status).toBe("success");
     expect(mocks.updateRoutine.mock.calls[0][1]).not.toHaveProperty("templateId");
+  });
+});
+
+/**
+ * The initial condition check, through an edit.
+ *
+ * An edit to the page or the condition makes the last judgement about something
+ * else, and the check is owed again — **run by the next cron tick** for an
+ * active worker, at a slot whose claim leads to exactly the slot the edit would
+ * otherwise leave. Nothing else an edit does becomes a run, and a worker on the
+ * old behaviour is never moved onto the check. The clock is fixed so every slot
+ * can be compared with the schedule it must preserve.
+ */
+describe("updateRoutineAction — the initial condition check", () => {
+  const NOW = new Date("2026-12-01T06:00:00.000Z");
+  const CONDITION = "Notify when size M can be bought.";
+  // daily 09:00 UTC; the slot kept from the last claim is today 09:00.
+  const SCHEDULE = {
+    frequency: "daily" as const,
+    runAtMinutes: 540,
+    runAtWeekday: null,
+    runAtDay: null,
+    timezone: "UTC",
+  };
+  const KEPT = new Date("2026-12-01T09:00:00.000Z");
+  const JUDGED = new Date("2026-11-30T00:00:00.000Z");
+
+  const sourceIn = (conditionCheckState: string | null) => ({
+    id: "source-1",
+    routineId: "worker-1",
+    url: "https://example.com/mug",
+    conditionCheckState,
+    conditionCheckedHash:
+      conditionCheckState === "unknown" || conditionCheckState === "resolved" ? "h1" : null,
+    conditionCheckedAt:
+      conditionCheckState === "unknown" || conditionCheckState === "resolved" ? JUDGED : null,
+    createdAt: JUDGED,
+    updatedAt: JUDGED,
+  });
+  const watcher = (overrides: Record<string, unknown> = {}) =>
+    stored({
+      kind: "website",
+      prompt: "Report the price.",
+      targetCondition: CONDITION,
+      status: "active",
+      frequency: "daily",
+      runAtMinutes: 540,
+      nextRunAt: KEPT,
+      ...overrides,
+    });
+  const fields = (overrides: Record<string, string> = {}) =>
+    form({
+      websiteUrl: "https://example.com/mug",
+      prompt: "Report the price.",
+      status: "active",
+      frequency: "daily",
+      runAt: "09:00",
+      targetCondition: CONDITION,
+      ...overrides,
+    });
+  const saved = () => mocks.updateRoutine.mock.calls[0][1] as Record<string, unknown>;
+
+  /** The slot is already due, and its claim leads to exactly `ordinary`. */
+  function expectImmediatePreserving(ordinary: Date, schedule = SCHEDULE) {
+    const slot = saved().nextRunAt as Date;
+    expect(slot).toBeInstanceOf(Date);
+    expect(slot.getTime()).toBeLessThanOrEqual(NOW.getTime());
+    expect(calculateNextRunAt(schedule, slot)).toEqual(ordinary);
+    expect(advanceSchedule(schedule, slot, new Date(NOW.getTime() + 5 * 60 * 1000))).toEqual(ordinary);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("an active worker", () => {
+    it("a changed condition resets the check in the edit's transaction and is run by the next tick", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher());
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      const result = await save(fields({ targetCondition: "Notify when size L can be bought." }));
+
+      expect(result?.status).toBe("success");
+      expect(mocks.transaction).toHaveBeenCalledTimes(1);
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(mocks.updateRoutine.mock.calls[0][3]).toBe(TX);
+      expectImmediatePreserving(KEPT);
+    });
+
+    it("a changed address resets the check, drops the baseline and is run by the next tick", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher());
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("unknown"));
+
+      await save(fields({ websiteUrl: "https://example.com/mug-v2" }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(mocks.deleteWebsiteSnapshot).toHaveBeenCalledWith("source-1", TX);
+      expectImmediatePreserving(KEPT);
+    });
+
+    it("a removed condition clears the judgement and is not judged at all", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher());
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ targetCondition: "" }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
+    it("a condition added back stays on the check and is judged with the new words", async () => {
+      // After a removal the source still says `pending`: it is a new-style worker.
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ targetCondition: null }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("pending"));
+
+      await save(fields({ targetCondition: "Notify when size S can be bought." }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved().targetCondition).toBe("Notify when size S can be bought.");
+      expectImmediatePreserving(KEPT);
+    });
+
+    it("a name or instructions leave the judgement and the slot alone, in a single write", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher());
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("pending"));
+
+      await save(fields({ name: "Renamed", prompt: "Report the price and colour." }));
+
+      expect(mocks.resetConditionCheck).not.toHaveBeenCalled();
+      expect(mocks.transaction).not.toHaveBeenCalled();
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
+    it("a slot due within the next tick or two is left as it is", async () => {
+      const soon = new Date(NOW.getTime() + 5 * 60 * 1000);
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ nextRunAt: soon }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ targetCondition: "Notify when size L can be bought." }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalled();
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
+    it("an edit that also changes the schedule keeps the new ordinary slot", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher());
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ targetCondition: "Notify when size L can be bought.", runAt: "18:30" }));
+
+      const schedule = { ...SCHEDULE, runAtMinutes: 18 * 60 + 30 };
+      expectImmediatePreserving(calculateNextRunAt(schedule, NOW)!, schedule);
+    });
+
+    /**
+     * A condition that needs a comparison is a condition like any other to an
+     * edit: changing to or from one owes the check again, judged with the new
+     * words by the next tick — the check then decides which kind it is.
+     */
+    it.each([
+      ["a comparison to a current state", "resolved", "Notify when the price drops from before.", "Notify when the price is 5,000 yen or less."],
+      ["a current state to a comparison", "resolved", CONDITION, "Notify when the price drops from before."],
+      ["an undecided page to a comparison", "unknown", CONDITION, "Notify when a new article is added."],
+    ])("%s resets the check and is run by the next tick", async (_name, state, from, to) => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ targetCondition: from }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn(state));
+
+      await save(fields({ targetCondition: to }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved().targetCondition).toBe(to);
+      expectImmediatePreserving(KEPT);
+    });
+
+    it("removing a comparison condition stops the check", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ targetCondition: "Notify when the price drops from before." }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ targetCondition: "" }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
+    it("a state that cannot be read is put back to pending by an edit to the condition", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher());
+      mocks.getWebsiteSource.mockResolvedValue({ ...sourceIn(null), conditionCheckState: "checking" });
+
+      await save(fields({ targetCondition: "Notify when size L can be bought." }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+    });
+  });
+
+  describe("a worker that is not running", () => {
+    it.each(["draft", "paused"])("%s: an edit to the condition resets the check but runs nothing", async (status) => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ status }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ status, targetCondition: "Notify when size L can be bought." }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalledWith("source-1", TX);
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
+    it("a manual worker keeps having no slot: the check waits for its owner", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(
+        watcher({ frequency: "manual", runAtMinutes: null, nextRunAt: null }),
+      );
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields({ frequency: "manual", targetCondition: "Notify when size L can be bought." }));
+
+      expect(mocks.resetConditionCheck).toHaveBeenCalled();
+      expect(saved().nextRunAt ?? null).toBeNull();
+    });
+  });
+
+  describe("switching on", () => {
+    it.each(["draft", "paused"])(
+      "from %s while the check is owed: run by the next tick, schedule preserved",
+      async (status) => {
+        mocks.getRoutineForEdit.mockResolvedValue(watcher({ status }));
+        mocks.getWebsiteSource.mockResolvedValue(sourceIn("pending"));
+
+        await save(fields());
+
+        expectImmediatePreserving(KEPT);
+      },
+    );
+
+    it("a slot that has already passed is left to be claimed as it is", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(
+        watcher({ status: "paused", nextRunAt: new Date("2026-11-20T09:00:00.000Z") }),
+      );
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("pending"));
+
+      await save(fields());
+
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+
+    it("after the check was answered, the ordinary slot", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ status: "paused" }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn("resolved"));
+
+      await save(fields());
+
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+  });
+
+  describe("a worker on the old behaviour", () => {
+    it("is never moved onto the check, whatever is edited", async () => {
+      mocks.getRoutineForEdit.mockResolvedValue(watcher({ status: "paused" }));
+      mocks.getWebsiteSource.mockResolvedValue(sourceIn(null));
+
+      await save(fields({ targetCondition: "Notify when size L can be bought." }));
+
+      expect(mocks.resetConditionCheck).not.toHaveBeenCalled();
+      expect(saved()).not.toHaveProperty("nextRunAt");
+    });
+  });
+
+  /**
+   * Changing the condition and changing it back is two edits, each a reset.
+   * What stops a run that started before both from writing its judgement is the
+   * source's version in the judgement's `WHERE` — proven against a real database
+   * in `integration/initial-condition.integration.ts`.
+   */
+  it("changing the condition and back resets the check each time", async () => {
+    mocks.getWebsiteSource.mockResolvedValue(sourceIn("pending"));
+
+    mocks.getRoutineForEdit.mockResolvedValue(watcher());
+    await save(fields({ targetCondition: "Notify when size L can be bought." }));
+    mocks.getRoutineForEdit.mockResolvedValue(
+      watcher({ targetCondition: "Notify when size L can be bought." }),
+    );
+    await save(fields({ targetCondition: CONDITION }));
+
+    expect(mocks.resetConditionCheck).toHaveBeenCalledTimes(2);
   });
 });

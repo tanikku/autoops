@@ -45,6 +45,17 @@ BILLING_TEST_DATABASE_URL=postgresql://billingtest:billingtest@localhost:55432/b
   pnpm test:billing:postgres
 ```
 
+`initial-condition.integration.ts` is skipped unless `KQ_PHASE` is set. It runs
+in **two separate processes** with the same `KQ_RUN` (4–40 of `a-z0-9-`), so
+the second reads back only what the first left in the database:
+
+```sh
+KQ_PHASE=1 KQ_RUN=run-1 BILLING_TEST_DATABASE_URL=... \n  pnpm exec vitest run --config vitest.integration.config.mts integration/initial-condition.integration.ts
+KQ_PHASE=2 KQ_RUN=run-1 BILLING_TEST_DATABASE_URL=... \n  pnpm exec vitest run --config vitest.integration.config.mts integration/initial-condition.integration.ts
+```
+
+Phase 2 deletes the rows it and phase 1 created.
+
 Afterwards, throw the database away:
 
 ```sh

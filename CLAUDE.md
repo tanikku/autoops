@@ -158,9 +158,9 @@
 | throttle の待機は **`FETCH_BUDGET_MS`(20秒)の内側**。retry は **1回だけ**。2回目も拒否なら `WatcherErrorKind = "throttled"` | budget 外に出すと 1 worker の最悪が 140s → 180s になり、逐次 dispatch の tick 最悪値が Railway の 300s edge を超える(Spike で実算)。待った後は残り budget を**読み直して**hop へ渡す |
 | throttle 拒否は **RunHistory `failed`**。行を作らない案(create を fetch の後ろへ移す)は採らない | 移すと timeout / blocked-address / http-error など**全 fetch 失敗の行が消える**。Sprint 39 で `errorMessage` を分離した意味を失う。Snapshot は不変(既存「失敗は baseline を動かさない」を維持) |
 | `lib/watcher` に **Prisma を import しない**。throttle は `FetchDeps` で注入する | resolver / transport と同じ注入境界。DB を入れると watcher の全規則が DB なしでテストできなくなる |
-| `RunHistory.output` のうち **Koqentra 自身が書いた2文だけ**を表示時に i18n する。保存値は英語のまま変えない | `output` には「モデルの生成物」と「Koqentra の報告」が同居している。前者は利用者の素材で翻訳禁止、後者は画面の言葉。**判定は `routine.kind === "website"` かつ完全一致の2条件**で、前方一致・部分一致・正規表現は使わない — prompt worker は同じ文を意図的に出力できるため。保存時に訳す案は language 変更に追随できないので不採用。`errorMessage` は補間つき `WatcherError` が多く、一部だけ訳すと不揃いになるため**今回は対象外** |
+| `RunHistory.output` のうち **Koqentra 自身が書いた定型文(閉じた集合。`lib/run-display.ts`)だけ**を表示時に i18n する。保存値は英語のまま変えない | `output` には「モデルの生成物」と「Koqentra の報告」が同居している。前者は利用者の素材で翻訳禁止、後者は画面の言葉。**判定は `routine.kind === "website"` かつ完全一致の2条件**で、前方一致・部分一致・正規表現は使わない — prompt worker は同じ文を意図的に出力できるため。保存時に訳す案は language 変更に追随できないので不採用。`errorMessage` は補間つき `WatcherError` が多く、一部だけ訳すと不揃いになるため**今回は対象外** |
 | **通知するかどうかは semantic state から決める。`RunHistory.output` の文字列を見て判定しない** | `output` には「モデルの生成物」と「Koqentra の報告」が同居しており、prompt worker は Koqentra の2文と同じ文字列を意図的に出力できる。判定に使うのは `WebsiteChangeState`(`initial`/`unchanged`/`changed`)、`RunHistory.status`、`WatcherErrorKind` の3つだけ。どれも run が終わる時点で消えるので、内部の `ExecutionOutcome` に **`RunNotificationKind \| null` を1つ足して**運ぶ。**`runRoutine` の戻り値は `RunHistory` のまま** — queue 契約も dispatcher も手動実行 action も無変更 |
-| Website の `initial` と `unchanged` は**通知しない**。`throttled` の failure も**通知しない** | 前2つは「報告することが何もない成功」で、通知すればページが動かない限り毎 cadence 届く。`throttled` は他人のサイトの障害ではなく **Koqentra 自身の politeness** で、所有者に打つ手がない。**除外するのは通知だけ** — run は `failed` のままで `errorMessage` も持ち、`latestExecutionFailureAt` の対象でもある。`RunHistory` の failed semantics と `last_failed_at` semantics は**変更していない** |
+| Website の `initial` と `unchanged` は**通知しない**。`throttled` の failure も**通知しない**(**例外: 初回 AI 条件判定の `match`** — 下行) | 前2つは「報告することが何もない成功」で、通知すればページが動かない限り毎 cadence 届く。`throttled` は他人のサイトの障害ではなく **Koqentra 自身の politeness** で、所有者に打つ手がない。**除外するのは通知だけ** — run は `failed` のままで `errorMessage` も持ち、`latestExecutionFailureAt` の対象でもある。`RunHistory` の failed semantics と `last_failed_at` semantics は**変更していない** |
 | 通知先は **`Routine.userId` → `User.email` の鎖だけ**。FormData からも session からも取らない | 宛先がフォームに現れないなら、注入も誤配も表現できない。session を使うと scheduled 実行(誰もサインインしていない)と手動実行で宛先が変わりうる。**worker にアドレス列は無い** |
 | 順序は **execution → final RunHistory persistence → email**。`RunPersistenceError` は通知0 | 逆順だと「メールは届いたが Run Detail が存在しない」に到達できる。リンク先が無いメールは、その人自身のアカウントについて嘘を伝えることになる |
 | **メール送信の失敗は Run を一切変えない。** ログ1行だけ | 変えるものが1つでもあれば、通知は observability ではなく policy になる。status / errorMessage / Snapshot / `nextRunAt` / lease のどれも触らない。ログは固定 prefix `[notify] could not send` と run id / routine id / **closed set の reason** のみ。**アドレス・API キー・provider の応答・output・ページ内容は出さない** |
@@ -169,6 +169,15 @@
 | **retry 0 / `NotificationDelivery` table なし / `notificationSentAt` なし / provider idempotency なし** | 二重送信を防いでいるのは「1回しか試さない」こと。既存の claim / lease / manual slot が「1 run = 1 通」を成立させている。retry queue を入れる日に `RunHistory.id` を idempotency key の候補として設計し直す |
 | メールは **lease を解放した後**に送る | 送信に数秒かかる間、worker が実行中に見えてはいけない。`RunPersistenceError` は `finally` の前で抜けるので、その経路は通知に到達しない |
 | 通知設定は **`Routine` の Boolean 1列**。`notifyOnSuccess` / `notifyOnFailure` に分けない | 分ければ組み合わせが4通りになり、UI も文言も4通り説明することになる。**MVP が答える問いは「この worker について知らせるか」の1つだけ** |
+| **初回 AI 条件判定は、変更後に作成された targetCondition 付き website worker だけに適用する**(競争力強化 Phase 3-B、**PO 承認済み**) | 旧決定「初回は baseline を記録するだけで、AI もメールも使わない」を**この対象に限って**改めた。理由: 条件付き監視(空室・再入荷)では、作成時点ですでに条件を満たしているページを黙って baseline にすると、その状態が続く限り一度も知らせない — 利用者が最も知りたい瞬間を構造的に逃す。**対象は作成時に `WebsiteSource.conditionCheckState = "pending"` を書くことで決め、作成日時から推測しない。** 既存 worker と条件なし website worker は `null` のまま旧挙動で、再有効化や編集で移行させない。初回判定は現在のページ(最大 24,000 文字、切り詰めは明示)について `match` / `no_match` / `unknown` / `comparison_required`(R6 で4分類に拡張。下の行)を strict JSON で返させ、`match` のときだけ既存のメール設定とプラン entitlement に従って1通送る。状態は `conditionCheckState` / `RunHistory.conditionState` の**構造化列から読み、`output` の文字列から読まない**。過去との比較を要する条件は `comparison_required`(R5 までは `unknown` だった。下の行)。`unknown` の再判定条件は次行(R2) |
+| **初回 AI 判定は4分類。過去との比較が本質的に必要な条件は `comparison_required` とし、初回のページを baseline に記録して通常の差分監視へ移す**(Phase 3-B-R6、**PO 承認済み**) | R5 の追加調査で、比較条件(「前回より値下がり」「新しい記事が追加」)が初回 `unknown` になると以後も現在のページだけで再判定され、**通常の差分監視に戻れず変化を一度も通知しない**欠陥が見つかった。`unknown` は「現在の状態で判定できるはずの条件だが情報が足りない」に限り、6時間の再判定制御はそのまま。`comparison_required` は `WebsiteSource.conditionCheckState = "resolved"`(= **初回処理が終わり通常監視へ移った状態**であって、条件一致を意味しない)、`RunHistory.conditionState = "comparison_required"`。初回一致メールは送らない。分類は初回判定と同じ1回の AI 呼び出しで行い、差分判定を同じ run で重ねない。`unknown` からの再判定で `comparison_required` になり、すでに本文が変わっていた場合は **baseline を進めず確認時刻だけ付ける** — 次の run の差分判定がその変化を扱う(進めると、未判定の変化を吸収してしまう)。AND / OR は意味を変えない: 比較部分だけで `match` にせず、現在部分が条件全体を確定するなら `match` / `no_match`、それ以外は `comparison_required`。「〜になったら」という表現だけでは比較条件にしない(ホテル・再入荷テンプレートは現在状態の判定のまま)。**追加 migration なし**(承認済み4列の値域だけ拡張)。**AI の分類精度は未測定** |
+| **`unknown` の再判定は「最後に AI 判定した本文と違う」かつ「最後の AI 判定から6時間以上」の両方を満たすときだけ。手動実行も同じ制限に従う**(Phase 3-B-R2、**PO 承認済み**) | 同じ本文には6時間たっても AI を使わない。6時間未満なら本文が変わっていても使わない。skip した run は allowance を消費せず、state / hash / at を更新せず、match メールも出さず、`RunHistory.conditionState` も書かない。6時間は**最小間隔であって再判定の保証ではない**(次に本文が変わった run で初めて判定される)。判定時刻は app clock。**AI の失敗(呼び出し失敗・不正 JSON・allowance 不足)は `unknown` ではない** — state / hash / at を動かさないので、条件を満たしている間は run ごとに再試行し、そのたびに消費する(現行挙動を維持、新しい上限は足していない)。手動実行で判定を早めることはできない |
+| **URL / targetCondition の編集は判定を無効化し、active なら次の cron で判定する。6時間制限は編集をまたいで持ち越さない**(Phase 3-B-R2、**PO 承認済み**) | 編集は state を `pending` に戻し hash / at を消す(`resetConditionCheck`)。active の worker は `immediateCheckSlot` が「claim すると編集前と同じ通常 slot へ進む」過去の slot を選ぶので、**通常スケジュールは変わらない**。draft / paused は有効化を待ち、manual は手動実行を待つ。条件を外した worker は判定しない。再び条件を付ければ新仕様のまま。旧挙動(`null`)の worker は編集しても新仕様へ移さない。名前・指示文など無関係な編集はリセットしない。**編集回数の上限は設けない**(編集のたびに最大1回 AI を使いうる) |
+| **判定の書き込みは `WebsiteSource.updatedAt` を版として条件に含める** | 文字列の一致だけでは「条件を変えて元に戻した」編集(A→B→A)を区別できない。reset と URL 変更は必ず `updatedAt` を進めるので、run 開始時に読んだ版と違えば古い判定は書かれない(`WebsiteStateConflictError`)。**4列で足りた** — 追加列なし。実 DB の陰性対照(版条件を外すと A→B→A の2件だけが失敗)で確認済み |
+| **初回判定の正常な待ちは「遅延」と表示しない。猶予は10分(`INITIAL_CHECK_GRACE_MS`)** | cron 間隔300秒 + tick budget 240秒 = 540秒を切り上げた最小値。基準時刻は `max(nextRunAt, Routine.updatedAt, WebsiteSource.updatedAt)`。猶予を超えたら「遅れています」と overdue を出す。**通常 worker の overdue 判定は変えていない** |
+| **保存された判定状態が値域外・自己矛盾なら、fetch 前に run を `failed` で止める**(`null` は正当な旧挙動) | 値域外の state、hash や時刻を欠く `unknown` / `resolved`、判定を持つ `pending` を旧挙動として黙って走らせると、AI もメールも意図せず動きうる。止めて既存の失敗通知に乗せる。自動修復 migration・一括 UPDATE はしない。編集で URL / 条件を変えれば `pending` に戻る。`RunHistory.conditionState` の値域外は表示側で「判定を読めない」と出すだけ(run の記録なので止める対象がない) |
+| **手動判定後の有効化 slot での追加 fetch は許容する** | 判定済みなら cron は旧経路で1回 fetch するだけで AI 判定はしない。ただし本文が変わっていれば**通常の差分要約に AI を使いうる**し、DomainThrottle の間隔も1回分消費する |
+| **初回 AI 判定(`unknown` からの再判定を含む)は、実行が lease を持っているかを3回確かめる**(Phase 3-B-R4、**PO 承認済み**) | (1) AI 利用枠の予約直前と (2) AI 呼び出し直前に `holdsExecutionLease`(owner token 一致 **かつ** 期限内、app clock)。どちらかで失っていれば予約も呼び出しもしない。(3) 判定・baseline・失敗の確定 transaction の先頭で `confirmExecutionLease` — owner を書き戻す条件付き `UPDATE` で `Routine` 行をロックし、**ロック取得後に読んだ時刻**で期限を確かめる。失っていれば何も確定せず、自分の RunHistory だけを `EXECUTION_LEASE_LOST_MESSAGE` で `failed` にする(メールなし、`isSilentFailure` 扱いで連続失敗の判定を汚さない)。版(`WebsiteSource.updatedAt`)の条件はそのまま残す。ロック順は編集 transaction と同じ `Routine` → `WebsiteSource` → snapshot。外部呼び出しの間は transaction もロックも持たない。**完全な at-most-once は保証しない** — (2) の確認と実際の呼び出しの間に失効しうるので、その呼び出しは起きうる(結果は (3) で捨てられる)。**予約済みの利用枠は返さない**。lease 期間 15分・自動延長なし・lease 機構の他の部分は変更していない。初回判定以外の実行経路は token を受け取らず、挙動も変わらない |
 | `RESEND_API_KEY` / `EMAIL_FROM` は **送信のたびに読む** | `ANTHROPIC_API_KEY` と `BETA_ALLOWED_EMAILS` が起動時1回なのは、起動時に**何かを作る**から(client / parse 済みリスト)。ここは何も作らないので、早く読んだ値の置き場所が無い。変数を足した deployment が再起動で送り始める |
 | edit は `emailNotificationsEnabled` を**毎回書く** | checkbox は OFF のとき何も送信しない。届いた時だけ書く実装にすると、**ON にはできても OFF に戻せない** |
 | 通知の宛先 helper は `email` / `language` に加えて **`timezone` も読む** | 同じ行・同じクエリで、追加の read は0。他の全ての時刻表示がその zone なので、リンク先の Run Detail と食い違うメールを送ることになるのを避ける。**Focused Design Investigation の記述からの意図的な逸脱**で、報告済み |
@@ -186,7 +195,7 @@
 | **新規 User の default timezone は `Asia/Tokyo`。既存 User は backfill しない** | Closed Beta の主対象が日本のユーザーで、Settings を開かないまま「毎日 09:00」を選んだ人の 09:00 は現地の 09:00 であるべき。**これは初期値の変更であって仕様の変更ではない** — `UTC` は `supportedTimezones` に残り、選んだアカウントは UTC のまま。**既存行の書き換えは禁止**: 上記のとおり「default で UTC になった行」と「UTC を選んだ行」は識別不能なので、`UPDATE User SET timezone=...` は意味論的に安全でない。移行は column default だけを動かす migration 1本 |
 | `NEW_ACCOUNT_TIMEZONE` と `DEFAULT_TIMEZONE` は**別物**。統合しない | 前者(`lib/timezones.ts`)は「まだ誰も選んでいないアカウントの zone」で、**`User.timezone` の `@default` と一致していなければならない** — 行が無い状態で `getUserTimezone` が返すのはこれで、ずれると hire form が言う zone と action が実際に schedule する zone が食い違う。後者(`lib/datetime.ts`)は「**保存済みの値が読めない**ときに描画を落とさないための fallback」で `UTC` のまま。問いが違うので値も別 |
 | 問い合わせ先は **`SUPPORT_EMAIL` env の1箇所だけ**。source に住所を書かない | secret ではないが**コードについての事実でもない**。そして推測した住所は無いより悪い — 行き止まりを出口の形で見せることになる。**未設定の deployment では Support 節ごと出さない**(`RESEND_API_KEY` と同じ「欠けている env は機能を壊すのではなく無くす」の形)。空白・制御文字・`@` なしは未設定と同じ扱い |
-| **「正常なのに壊れて見える」は UI と表示文言で直す。実行 semantics は触らない** | 初回実行は成功なのにモデルも呼ばずメールも送らないため「何も起きていない」ように見える。**直し方は「初回にもメールを送る」ではなく「先に言っておく」**。同じ理由で、`RunHistory.output` の**保存値と表示値は食い違ってよい** — 保存値は `lib/run-display.ts` の完全一致判定と既存行が依存するので不変、表示は各言語で「その run が何をしたか」を言う(英語の `run.system.websiteBaseline` が実例)。**表示が保存値と一字一句同じであることは要件ではない** |
+| **「正常なのに壊れて見える」は UI と表示文言で直す。実行 semantics は触らない** | 初回実行は成功なのにモデルも呼ばずメールも送らないため「何も起きていない」ように見える(**条件付きで新規作成された website worker は例外** — 初回 AI 条件判定の行を参照)。**直し方は「初回にもメールを送る」ではなく「先に言っておく」**。同じ理由で、`RunHistory.output` の**保存値と表示値は食い違ってよい** — 保存値は `lib/run-display.ts` の完全一致判定と既存行が依存するので不変、表示は各言語で「その run が何をしたか」を言う(英語の `run.system.websiteBaseline` が実例)。**表示が保存値と一字一句同じであることは要件ではない** |
 | `take` は **未採用**。ただし scheduler に置くことを永久に禁じたわけでもない | 本番 Routine 0件で行数の実害がなく、catch-up と組み合わせるとバックログが1 interval を超えた時点でスロットを静かに失う。tenant fairness の論点も未解決。**根拠が揃うまで入れない**、が理由のすべて |
 
 ## 現在地
@@ -1053,6 +1062,41 @@ E2E の検証価値そのものが消える。
 - **Production の Worker / Snapshot / RunHistory を Claude Code 側から読んでいない。**
   Postgres は内部ドメインのみで公開 proxy が無く、開けるには service 設定変更が要る。
   上の E2E 表は**ユーザーが UI で実施し報告した実測**であって、DB 照会ではない。
+
+### 競争力強化 Phase 3-B — 初回 AI 条件判定(ローカル実装・未 commit)
+
+判断は上の「決定済み」に入れた(R2 で6行追加)。ここには事実だけ書く。
+
+- **schema は nullable 4列、default なし、migration 1本**
+  (`20261201120000_add_condition_check_state`)。`WebsiteSource` に
+  `conditionCheckState` / `conditionCheckedHash` / `conditionCheckedAt`、
+  `RunHistory` に `conditionState`。**既存行は書き換えない**(UPDATE / backfill なし)。
+- 値域はアプリ側で閉じる。`readStoredConditionCheck` が `legacy` / `tracked` /
+  `invalid` を区別し、`readConditionState` は値域外を `"invalid"` として読む
+  (R1 の「値域外は `null` として読む」は R2 で改めた)。
+- **初回の slot は `immediateCheckSlot`。** 「今以前」かつ「`calculateNextRunAt` が
+  通常の次回 slot に一致する」時刻を選ぶので、claim 後は通常スケジュールへ戻る
+  (14スケジュール × 7時刻 × 新規/編集の行列をテストで固定)。通常の次回が10分以内なら
+  何もしない。create action は判定を待たない。
+- 判定結果・baseline・hash・時刻・RunHistory は**1 transaction**。書き込みは
+  URL / 状態 / hash / 現在の `targetCondition` / **`updatedAt`(版)** を条件にした
+  `updateMany` で、
+  **実行中に編集された古い結果は書かれない**(`WebsiteStateConflictError`)。
+- AI は 1 run 1回まで。`reserveAiProcessingFor` で呼び出し前に予約する。
+  不正な応答(JSON でない / 余分な key / 空の理由)は結果として保存しない。
+- **commit 後・メール送信前に停止すると通知は失われうる。** exactly-once は保証しない
+  (既存の通知と同じ立場)。
+- 評価データは `evals/website-initial-condition/cases.jsonl`(R6 で78件。元の66件は残し、`past-comparison` の7件を根拠付きで `comparison_required` に付け替え、比較・混合(AND/OR)・曖昧・injection・切り詰めを12件追加。内訳 match 20 / no_match 28 / unknown 15 / comparison_required 15)。
+  **実際の AI 評価は実施していない。**
+- R1 で未決だった4点は R2 で決定済み(上の「決定済み」)。
+- **実 DB 検証:** `integration/initial-condition.integration.ts`。`KQ_PHASE=1` /
+  `KQ_PHASE=2` を**別プロセス**で実行し、`unknown` / hash / at の永続化、6時間制限
+  (手動 `enqueueRoutine` 経由を含む)、lease 失効後に遅れて終わった run が何も
+  上書きしないこと、実行中の編集(A→B→A を含む)を確かめる。隔離したローカル
+  PostgreSQL だけで実行し、Production / Railway には接続していない。
+- **実行中の pause は run を止めない**(既存挙動)。判定はそのまま記録される。
+- **lease 失効(R3 で発見、R4 で修正)。** R3 の実 DB 計測で、失効後の古い実行が判定を確定させ一致メールを送れること(新しい実行が未 commit の順序)、fetch 中に失効した実行が AI を呼べることが分かった。R4 で上の「決定済み」の3段の確認を入れ、ケース A〜L を `integration/initial-condition.integration.ts` に回帰テストとして固定した。陰性対照: 確定時の確認を外すと7件、予約前・呼び出し前の確認を外すと3件、ロック前の時刻を使うとロック待ちのケース(H)、silent 扱いを外すと連続失敗のケース(K)が失敗する。
+- **Production には一切適用していない**(migration も含む)。
 
 ### 未確認 — 別途扱う
 

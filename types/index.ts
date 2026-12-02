@@ -1,3 +1,5 @@
+import type { RunConditionState } from "@/lib/condition-check";
+
 /**
  * What a server action reports back to the UI.
  *
@@ -214,6 +216,12 @@ export type RunHistory = {
    * — which is why it belongs on one execution's page rather than in a list.
    */
   errorMessage: string | null;
+  /**
+   * What an initial condition check decided, or null for any other run. The
+   * reason is `output`; screens read the decision from here, never from the
+   * prose. `invalid` is a stored value this version did not write.
+   */
+  conditionState: RunConditionState | null;
 };
 
 /** A run joined with the name of the routine it belongs to. */
@@ -337,6 +345,17 @@ export type WebsiteSource = {
   id: string;
   routineId: string;
   url: string;
+  /**
+   * Where the initial condition check stands, as stored: null for a worker on
+   * the old behaviour. **Not narrowed here** — read it with
+   * `readStoredConditionCheck`, which tells a value that is not a state from
+   * null instead of folding the two together.
+   */
+  conditionCheckState: string | null;
+  /** The text the last judgement read, by hash. */
+  conditionCheckedHash: string | null;
+  /** When the last judgement was written. */
+  conditionCheckedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };

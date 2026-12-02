@@ -1,6 +1,7 @@
 import "server-only";
 
 import { type DbClient, prisma } from "@/lib/prisma";
+import type { ConditionCheckState } from "@/lib/condition-check";
 import type { WebsiteSource } from "@/types";
 
 type WebsiteSourceRecord = Awaited<
@@ -19,6 +20,12 @@ function toWebsiteSource(record: WebsiteSourceRecord): WebsiteSource {
     id: record.id,
     routineId: record.routineId,
     url: record.url,
+    // **Passed through as stored.** Whether it is a state at all is
+    // `readStoredConditionCheck`'s question: reading it here would turn a
+    // value this version did not write into "no check", silently.
+    conditionCheckState: record.conditionCheckState,
+    conditionCheckedHash: record.conditionCheckedHash,
+    conditionCheckedAt: record.conditionCheckedAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -82,8 +89,17 @@ export async function createWebsiteSource(
   routineId: string,
   url: string,
   client: DbClient = prisma,
+  options: { conditionCheck?: boolean } = {},
 ): Promise<WebsiteSource> {
-  const record = await client.websiteSource.create({ data: { routineId, url } });
+  const record = await client.websiteSource.create({
+    data: {
+      routineId,
+      url,
+      // Only a worker hired with a condition owes an initial check; every other
+      // source starts, and stays, on the old behaviour.
+      ...(options.conditionCheck ? { conditionCheckState: "pending" } : {}),
+    },
+  });
   return toWebsiteSource(record);
 }
 
@@ -164,4 +180,92 @@ export async function saveWebsiteSource(
   });
 
   return toWebsiteSource(record);
+}
+
+/**
+ * Makes a source owe its initial check again, after an edit changed what the
+ * check was about.
+ *
+ * **Only a source already on the check.** The `NOT null` in the `WHERE` is what
+ * stops an edit from moving a worker on the old behaviour onto the new one.
+ * Clearing the hash and the time is what stops a judgement about the old page
+ * or the old condition from being read as one about the new.
+ */
+export async function resetConditionCheck(
+  sourceId: string,
+  client: DbClient = prisma,
+): Promise<void> {
+  await client.websiteSource.updateMany({
+    where: { id: sourceId, conditionCheckState: { not: null } },
+    data: {
+      conditionCheckState: "pending",
+      conditionCheckedHash: null,
+      conditionCheckedAt: null,
+    },
+  });
+}
+
+/**
+ * Writes an initial judgement, but only onto the source it was made about.
+ *
+ * **Every input the judgement depended on is in the `WHERE`**: the address, the
+ * state and hash it started from, the worker's condition text, and the source's
+ * `updatedAt` as read when the run began. The last is what makes an edit that
+ * was undone (a condition changed and changed back) still count as an edit:
+ * every reset and every address change writes the row, and moves it. An edit that
+ * changed any of them while the model was being asked leaves this matching
+ * nothing, so a judgement about the old page or the old condition can never land
+ * on the new one. A false answer means the run's conclusion is about a state that
+ * no longer exists, and nothing of it is kept.
+ */
+export async function recordConditionJudgement(
+  client: DbClient,
+  input: {
+    sourceId: string;
+    expected: {
+      url: string;
+      state: ConditionCheckState;
+      hash: string | null;
+      targetCondition: string;
+      version: Date;
+    };
+    next: { state: ConditionCheckState; hash: string; at: Date };
+  },
+): Promise<boolean> {
+  const { count } = await client.websiteSource.updateMany({
+    where: {
+      id: input.sourceId,
+      url: input.expected.url,
+      conditionCheckState: input.expected.state,
+      conditionCheckedHash: input.expected.hash,
+      updatedAt: input.expected.version,
+      routine: { is: { targetCondition: input.expected.targetCondition } },
+    },
+    data: {
+      conditionCheckState: input.next.state,
+      conditionCheckedHash: input.next.hash,
+      conditionCheckedAt: input.next.at,
+    },
+  });
+
+  return count === 1;
+}
+
+/**
+ * The account's workers whose initial check is still owed, with when their
+ * page was last written — what the dashboard needs to tell the ordinary wait
+ * for the next cron tick from a delay. One read, scoped to the owner.
+ */
+export async function listOwedInitialChecks(
+  userId: string,
+): Promise<Map<string, Date>> {
+  const rows = await prisma.websiteSource.findMany({
+    where: {
+      conditionCheckState: "pending",
+      routine: { is: { userId, targetCondition: { not: null } } },
+    },
+    select: { routineId: true, updatedAt: true },
+  });
+
+  return new Map(rows.map((row) => [row.routineId, row.updatedAt]));
 }

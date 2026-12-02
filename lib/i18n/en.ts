@@ -439,7 +439,7 @@ export const en = {
    * quiet on purpose, and that comparison starts from the next one.
    */
   "worker.create.websiteFirstRunNote":
-    "The first check records the page as it is now and does not notify you — there is nothing to compare it against yet. Every check after that is compared with what was recorded, and you hear about it when something differs.",
+    "Without a target condition, the first check records the page as it is now and does not notify you — there is nothing to compare it against yet. Every check after that is compared with what was recorded, and you hear about it when something differs.",
 
   /**
    * Where Koqentra stops and the person starts.
@@ -1857,6 +1857,47 @@ Notes for the report:
   "preview.limited.quota": "You have checked many pages in the last hour. Try again later.",
   "preview.limited.throttled": "This site was checked very recently. Wait a moment and try again.",
   "preview.limited.busy": "A check is already in progress. Wait for it to finish.",
+  "notify.email.conditionMetSubject": "[Koqentra] \"{name}\" found the condition you are waiting for",
+  "run.system.websiteConditionUnknownSameText":
+    "The condition could not be decided last time, and the page text has not changed since, so it was not judged again.",
+  "run.system.websiteConditionUnknownTooSoon":
+    "The condition could not be decided last time, and less than 6 hours have passed since, so it was not judged again.",
+  "condition.state.match": "Condition met",
+  "condition.state.no_match": "Condition not met",
+  "condition.state.unknown": "Could not be decided",
+  "condition.state.comparison_required": "Initial record for comparison completed",
+  "condition.state.comparisonRequiredNote":
+    "The page as it is now has been recorded. From the next check on, each change to the page is checked against your condition.",
+  "condition.state.invalid": "The recorded decision cannot be read",
+  "condition.state.heading": "Initial condition check",
+  "condition.state.reason": "Reason (written by AI from the page text; not verified by Koqentra)",
+  "condition.check.waiting": "Initial check pending",
+  "condition.check.waitingNote":
+    "The page is checked against your condition on the next scheduled check, normally within a few minutes. The time is not guaranteed.",
+  "condition.check.awaitingActivation": "Initial check pending",
+  "condition.check.awaitingActivationNote": "The check runs after the worker is switched on.",
+  "condition.check.awaitingManual": "Initial check pending",
+  "condition.check.awaitingManualNote":
+    "This worker runs only when you run it, so the check happens on your next manual run.",
+  "condition.check.checking": "Checking the page against your condition",
+  "condition.check.delayed": "Initial check is late",
+  "condition.check.delayedNote":
+    "The check has waited longer than usual for a scheduled check. It runs when the next scheduled check reaches this worker.",
+  "condition.check.retrying": "Initial check did not finish",
+  "condition.check.retryingNote":
+    "The last attempt failed — see the run for why. It is tried again on the next check, which uses AI processing again.",
+  "condition.check.undecided": "Undecided",
+  "condition.check.undecidedNote":
+    "The last check ({time}) could not decide. It is judged again only when the page text has changed and at least 6 hours have passed — on a scheduled or a manual run alike. 6 hours is a minimum, not a time it is guaranteed to happen.",
+  "condition.check.resolved": "Initial check done",
+  "condition.check.comparisonRecorded": "Initial record for comparison completed",
+  "condition.check.comparisonRecordedNote":
+    "The page as it is now has been recorded. From the next check on, each change to the page is checked against your condition.",
+  "condition.check.invalid": "The condition check state cannot be read",
+  "condition.check.invalidNote":
+    "Runs of this worker stop before checking the page until this is fixed. Changing the page address or the condition starts the check again.",
+  "condition.create.note":
+    "With a condition, the worker's first check reads the page as it is and asks AI whether the condition is already met. This uses one unit of AI processing, and another each time a check has to be tried again. A condition that needs a comparison with earlier (\"when the price drops\") is recorded on the first check, and from then on each change to the page is checked against it. If AI cannot decide for lack of information, it is asked again only after the page text has changed and at least 6 hours have passed; running the worker by hand does not make it ask sooner. Changing the page address or the condition makes the worker check again on the next scheduled check. If the condition is met and email is on for this worker and allowed by your plan, you are emailed. Whether a page can be read, and whether AI decides correctly, is not guaranteed.",
   "preview.stale": "The address or words changed after the check. Check again to see the current page.",
 } as const;
 

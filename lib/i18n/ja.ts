@@ -236,7 +236,7 @@ export const ja: Record<TranslationKey, string> = {
    * 「最初は記録するだけ」「そのときは通知しない」「次回から比べる」の3点だけを言う。
    */
   "worker.create.websiteFirstRunNote":
-    "最初のチェックでは、いまのページの状態を記録するだけで通知は送りません。比べる相手がまだないためです。次回以降は記録した状態と比べて、変わったところがあればお知らせします。",
+    "通知条件を設定しない場合、最初のチェックでは、いまのページの状態を記録するだけで通知は送りません。比べる相手がまだないためです。次回以降は記録した状態と比べて、変わったところがあればお知らせします。",
 
   "worker.create.discoveryHumanNote":
     "Koqentra が候補を探しておすすめします。視聴・フォロー・コメントなどの操作は自分で行います。",
@@ -1085,5 +1085,46 @@ export const ja: Record<TranslationKey, string> = {
   "preview.limited.quota": "直近1時間の確認回数が上限に達しました。時間をおいて再度お試しください。",
   "preview.limited.throttled": "このサイトは少し前に確認したばかりです。少し待ってから再度お試しください。",
   "preview.limited.busy": "確認中です。終わるまでお待ちください。",
+  "notify.email.conditionMetSubject": "[Koqentra]「{name}」で、待っている条件に一致しました",
+  "run.system.websiteConditionUnknownSameText":
+    "前回は条件を判断できず、その後ページの本文に変化がないため、再判定は行いませんでした。",
+  "run.system.websiteConditionUnknownTooSoon":
+    "前回は条件を判断できず、その判定から6時間たっていないため、再判定は行いませんでした。",
+  "condition.state.match": "条件に一致",
+  "condition.state.no_match": "条件に不一致",
+  "condition.state.unknown": "判定不能",
+  "condition.state.comparison_required": "比較のための初回記録が完了しました",
+  "condition.state.comparisonRequiredNote":
+    "初回のページ内容を記録しました。次回以降、ページの変化が指定した条件を満たすか確認します。",
+  "condition.state.invalid": "記録された判定結果を読み取れません",
+  "condition.state.heading": "初回の条件判定",
+  "condition.state.reason": "理由（ページの文字からAIが作成。Koqentraは内容を検証していません）",
+  "condition.check.waiting": "初回確認待ち",
+  "condition.check.waitingNote":
+    "次の定期確認で、ページが条件に合うかを判定します。通常は数分以内ですが、時刻は保証されません。",
+  "condition.check.awaitingActivation": "初回確認待ち",
+  "condition.check.awaitingActivationNote": "Workerを有効にした後に確認します。",
+  "condition.check.awaitingManual": "初回確認待ち",
+  "condition.check.awaitingManualNote":
+    "このWorkerは手動実行のみのため、次に手動で実行したときに確認します。",
+  "condition.check.checking": "ページを条件と照らし合わせています",
+  "condition.check.delayed": "初回確認が遅れています",
+  "condition.check.delayedNote":
+    "定期確認を通常より長く待っています。次の定期確認がこのWorkerに回ってきたときに実行されます。",
+  "condition.check.retrying": "初回確認が完了していません",
+  "condition.check.retryingNote":
+    "前回の試行は失敗しました（理由は実行結果をご覧ください）。次の確認で再試行し、そのたびにAI利用枠を使います。",
+  "condition.check.undecided": "判定不能",
+  "condition.check.undecidedNote":
+    "前回の確認（{time}）では判定できませんでした。ページの本文が変化し、かつ6時間以上たった場合にだけ再判定します。定期実行でも手動実行でも同じです。6時間は最短の間隔で、その時刻に実行されることを保証するものではありません。",
+  "condition.check.resolved": "初回確認済み",
+  "condition.check.comparisonRecorded": "比較のための初回記録が完了しました",
+  "condition.check.comparisonRecordedNote":
+    "初回のページ内容を記録しました。次回以降、ページの変化が指定した条件を満たすか確認します。",
+  "condition.check.invalid": "条件判定の状態を読み取れません",
+  "condition.check.invalidNote":
+    "解消されるまで、このWorkerの実行はページを確認する前に停止します。ページのURLまたは条件を変更すると、確認をやり直します。",
+  "condition.create.note":
+    "条件を設定すると、最初の確認でページの現在の内容を読み、条件をすでに満たしているかをAIが判定します。AI利用枠を1回使い、やり直しが必要な場合はそのたびに使います。「前回より値下がりしたら」のような以前との比較が必要な条件は、最初の確認でページを記録し、次回以降はページの変化が条件を満たすかを確認します。情報が足りずAIが判定できなかった場合は、ページの本文が変化し、かつ6時間以上たってから再判定します。手動で実行しても早まりません。ページのURLまたは条件を変更すると、次の定期確認で改めて確認します。条件に一致し、このWorkerのメール通知がオンで、プランがメール通知を許す場合は、メールでお知らせします。ページを読み取れること、AIの判定が正しいことは保証されません。",
   "preview.stale": "確認後にURLまたは文字が変更されました。現在の内容を見るには、もう一度確認してください。",
 };
