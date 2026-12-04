@@ -6,7 +6,9 @@ import {
   type EmailDeliveryFailure,
 } from "@/lib/notify/email";
 import { formatDateTime } from "@/lib/datetime";
+import type { EvidenceQuote } from "@/lib/watcher/evidence";
 import { monitoredPageLink } from "@/lib/watcher/monitored-link";
+import type { RunHistory } from "@/types";
 import { t, type TranslationKey } from "@/lib/i18n";
 import { getNotificationRecipient } from "@/lib/users";
 import { workerFieldLimits } from "@/lib/worker-input";
@@ -70,6 +72,14 @@ export type RunNotification = {
    * failed and links to the page where the reason is shown as recorded.
    */
   output: string;
+  /**
+   * The checked quotes of a decided change, when the run has them.
+   *
+   * **Null, absent or unreadable: the message is exactly what it always was.**
+   * An array — empty included — sets the output apart as the AI's words and
+   * adds the quotes beneath, each line marked as what it is.
+   */
+  evidence?: RunHistory["evidence"];
   /**
    * The page this worker watches, for the kinds that watch one.
    *
@@ -294,7 +304,9 @@ function body(
     "",
     notification.kind === "failed"
       ? t(language, "notify.email.failedBody")
-      : outputSection(notification.output, language),
+      : Array.isArray(notification.evidence)
+        ? quotedSections(notification.output, notification.evidence, language)
+        : outputSection(notification.output, language),
     "",
     ...(monitored === null
       ? []
@@ -313,6 +325,41 @@ function body(
  * described: a prompt worker that answered with nothing has answered, and
  * saying so on its behalf would be AutoOps writing something the model did not.
  */
+/**
+ * The AI's words and the checked quotes, each line marked as which it is.
+ *
+ * **A plain-text message cannot make forgery impossible, only harder.** Every
+ * line the AI wrote starts with "| ", and every quote with its side and " | ",
+ * so neither can produce a bare line that reads like one of Koqentra's own
+ * headings. Quotes are put on one line each. The run's page is named as where
+ * the record is.
+ */
+function quotedSections(
+  output: string,
+  evidence: readonly EvidenceQuote[],
+  language: string,
+): string {
+  const said = outputSection(output, language)
+    .split("\n")
+    .map((line) => `| ${line}`);
+  const quotes =
+    evidence.length === 0
+      ? [t(language, "notify.email.noQuotes")]
+      : evidence.map(
+          ({ side, quote }) =>
+            `${t(language, side === "previous" ? "evidence.side.previous" : "evidence.side.current")} | ${quote.replace(/\s+/g, " ").trim()}`,
+        );
+
+  return [
+    t(language, "notify.email.aiExplanation"),
+    ...said,
+    "",
+    t(language, "notify.email.quotesHeading"),
+    ...quotes,
+    t(language, "notify.email.quotesNote"),
+  ].join("\n");
+}
+
 function outputSection(output: string, language: string): string {
   if (output.length <= MAX_NOTIFIED_OUTPUT_CHARS) {
     return output;

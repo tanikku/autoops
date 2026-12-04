@@ -505,6 +505,27 @@ the line you see is Koqentra speaking and follows your Language setting — even
 for runs from before you changed it. Anything a model wrote is left exactly as
 it came back, whichever language that is.
 
+### Quotes from the retrieved page
+
+**For a Worker watching a page with a condition**, a change the AI judged
+comes with up to three short quotes from the page, under **Quotes from the
+retrieved page**, marked **Before** or **After**. The same quotes are in the
+email, below the AI's explanation.
+
+**What Koqentra checks is that each quote really is in the page text it
+retrieved, and nothing more.** A quote the AI gave that is not in that text is
+left out. Whether the quotes meet your condition, whether they are about the
+right product, room or date, and whether the page itself is right are the AI's
+reading and the site's word — they are not verified.
+
+**No quote does not change what you are told.** If none of the AI's quotes
+could be found, the result says **No quote could be confirmed in the retrieved
+text**, and the email is sent or not exactly as it would have been. Every plan
+gets this, and it does not use any more of your AI allowance: the quotes come
+in the same answer as the decision.
+
+Workers without a condition, and runs from before this existed, show no quotes.
+
 ---
 
 ## 18. Understanding Health

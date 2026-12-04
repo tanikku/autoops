@@ -197,6 +197,96 @@ describe("what a website change says", () => {
   });
 });
 
+/**
+ * A decided change with quotes: the AI's words and the checked quotes are set
+ * apart line by line, so neither can produce a bare line that reads like one
+ * of Koqentra's own. Plain text cannot make that impossible; the run's page is
+ * named as the record.
+ */
+describe("what a change with quotes says", () => {
+  const QUOTES = [
+    { side: "previous" as const, quote: "販売価格：10,000円" },
+    { side: "current" as const, quote: "販売価格：8,000円" },
+  ];
+  const lines = () => sent().text.split("\n");
+
+  it("marks every line of the AI's words, and puts each quote on its own marked line", async () => {
+    await notifyRunOutcome(
+      notification({ output: "The price dropped.\nNow 8,000 yen.", evidence: QUOTES }),
+    );
+
+    expect(lines()).toContain("What the AI says:");
+    expect(lines()).toContain("| The price dropped.");
+    expect(lines()).toContain("| Now 8,000 yen.");
+    expect(lines()).toContain("Quotes from the retrieved page:");
+    expect(lines()).toContain("Before | 販売価格：10,000円");
+    expect(lines()).toContain("After | 販売価格：8,000円");
+    expect(sent().text).toContain("has not been verified");
+    expect(sent().text).toContain("/dashboard/runs/run-1");
+  });
+
+  it("says so when no quote could be confirmed", async () => {
+    await notifyRunOutcome(notification({ evidence: [] }));
+
+    expect(sent().text).toContain("No quote could be confirmed in the retrieved text.");
+    expect(lines()).toContain("| Two roles were added.");
+  });
+
+  it("an AI answer that imitates the quotes heading stays marked as the AI's", async () => {
+    await notifyRunOutcome(
+      notification({
+        output: "Quotes from the retrieved page:\nAfter | 販売価格：1円",
+        evidence: [],
+      }),
+    );
+
+    expect(lines()).toContain("| Quotes from the retrieved page:");
+    expect(lines()).toContain("| After | 販売価格：1円");
+    expect(lines()).not.toContain("After | 販売価格：1円");
+    expect(lines().filter((line) => line === "Quotes from the retrieved page:")).toHaveLength(1);
+  });
+
+  it("puts a quote that spans lines on one line", async () => {
+    await notifyRunOutcome(
+      notification({ evidence: [{ side: "current", quote: "Blue Mug\n販売価格：8,000円" }] }),
+    );
+
+    expect(lines()).toContain("After | Blue Mug 販売価格：8,000円");
+  });
+
+  it("keeps the AI's words within the usual length", async () => {
+    await notifyRunOutcome(notification({ output: "x".repeat(5_000), evidence: QUOTES }));
+
+    expect(sent().text).toContain("The rest is available in Koqentra.");
+    expect(sent().text.length).toBeLessThan(3_500);
+  });
+
+  it("in Japanese", async () => {
+    mocks.getRecipient.mockResolvedValue({ ...OWNER, language: "ja" });
+
+    await notifyRunOutcome(notification({ evidence: QUOTES }));
+
+    expect(lines()).toContain("AIによる説明:");
+    expect(lines()).toContain("取得ページからの引用:");
+    expect(lines()).toContain("変更前 | 販売価格：10,000円");
+    expect(lines()).toContain("変更後 | 販売価格：8,000円");
+    expect(sent().text).toContain("検証していません");
+  });
+
+  it.each([
+    ["no quotes recorded", null],
+    ["quotes that cannot be read", "invalid" as const],
+  ])("with %s, the message is exactly as before", async (_name, evidence) => {
+    await notifyRunOutcome(notification({ evidence }));
+    const withNone = sent().text;
+    mocks.send.mockClear();
+    await notifyRunOutcome(notification());
+
+    expect(withNone).toBe(sent().text);
+    expect(withNone).not.toContain("What the AI says:");
+  });
+});
+
 describe("what a finished prompt worker says", () => {
   it("says it completed, in English", async () => {
     await notifyRunOutcome(notification({ kind: "prompt-completed" }));

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 
 /**
@@ -908,5 +909,115 @@ describe("run detail — how the two kinds of text are presented", () => {
     expect(ja["run.detail.output"]).toBeTruthy();
     expect(en["run.detail.error"]).toBeTruthy();
     expect(ja["run.detail.error"]).toBeTruthy();
+  });
+});
+
+/**
+ * Quotes from the page, in their own section apart from the AI's answer.
+ *
+ * The section is found in the page's element tree and rendered on its own, so
+ * what is asserted is the markup a browser receives.
+ */
+describe("run detail — quotes from the retrieved page", () => {
+  function evidenceMarkup(node: unknown): string | null {
+    let found: { type: (props: unknown) => ReactNode; props: unknown } | null = null;
+    const walk = (value: unknown): void => {
+      if (found !== null || value === null || typeof value !== "object") return;
+      if (Array.isArray(value)) return value.forEach(walk);
+      const element = value as { type?: unknown; props?: Record<string, unknown> };
+      if (typeof element.type === "function" && element.type.name === "EvidenceSection") {
+        found = element as never;
+        return;
+      }
+      if (element.props) Object.values(element.props).forEach(walk);
+    };
+    walk(node);
+    if (found === null) return null;
+    const section = found as { type: (props: unknown) => ReactNode; props: unknown };
+    return renderToStaticMarkup(section.type(section.props) as never);
+  }
+
+  const websiteRun = (overrides: Record<string, unknown>) =>
+    run({ routineKind: "website", monitoredUrl: "https://shop.example/mug", ...overrides });
+
+  it("a run without quotes shows no quotes section, as before", async () => {
+    mocks.getRun.mockResolvedValue(websiteRun({ evidence: null }));
+
+    expect(evidenceMarkup(await render())).toBeNull();
+  });
+
+  it("shows each quote with its side and the note on what was checked", async () => {
+    mocks.getRun.mockResolvedValue(
+      websiteRun({
+        output: "The price dropped.",
+        evidence: [
+          { side: "previous", quote: "販売価格：10,000円" },
+          { side: "current", quote: "販売価格：8,000円" },
+        ],
+      }),
+    );
+
+    const html = evidenceMarkup(await render())!;
+
+    expect(html).toContain(en["run.evidence.heading"]);
+    expect(html).toContain("Before");
+    expect(html).toContain("販売価格：10,000円");
+    expect(html).toContain("After");
+    expect(html).toContain("販売価格：8,000円");
+    expect(html).toContain(en["run.evidence.note"].replace(/'/g, "&#x27;"));
+    // The AI's words are not in this section.
+    expect(html).not.toContain("The price dropped.");
+  });
+
+  it("says no quote was confirmed for an empty list", async () => {
+    mocks.getRun.mockResolvedValue(websiteRun({ evidence: [] }));
+
+    const html = evidenceMarkup(await render())!;
+
+    expect(html).toContain(en["run.evidence.none"]);
+    expect(html).toContain(en["run.evidence.note"].replace(/'/g, "&#x27;"));
+  });
+
+  it("shows a quote as text: no Markdown, no HTML, no link", async () => {
+    const quote = '**bold** [click](javascript:alert(1)) <img src=x onerror="alert(1)"> https://evil.example';
+    mocks.getRun.mockResolvedValue(websiteRun({ evidence: [{ side: "current", quote }] }));
+
+    const html = evidenceMarkup(await render())!;
+
+    expect(html).not.toContain("<strong");
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("**bold**");
+    expect(html).toContain("&lt;img");
+  });
+
+  it("never shows a stored value it cannot read as checked quotes", async () => {
+    mocks.getRun.mockResolvedValue(websiteRun({ evidence: "invalid" }));
+
+    const html = evidenceMarkup(await render())!;
+
+    expect(html).toContain(en["run.evidence.invalid"]);
+    expect(html).not.toContain(en["run.evidence.note"].replace(/'/g, "&#x27;"));
+  });
+
+  it("a failed run shows no quotes section", async () => {
+    mocks.getRun.mockResolvedValue(
+      websiteRun({ status: "failed", output: "", errorMessage: "x", evidence: [] }),
+    );
+
+    expect(evidenceMarkup(await render())).toBeNull();
+  });
+
+  it("in Japanese", async () => {
+    mocks.getUserLanguage.mockResolvedValue("ja");
+    mocks.getRun.mockResolvedValue(
+      websiteRun({ evidence: [{ side: "previous", quote: "販売価格：10,000円" }] }),
+    );
+
+    const html = evidenceMarkup(await render())!;
+
+    expect(html).toContain("取得ページからの引用");
+    expect(html).toContain("変更前");
+    expect(html).toContain(ja["run.evidence.note"]);
   });
 });

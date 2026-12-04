@@ -424,6 +424,16 @@ the comparison's own state and the run's status, and a throttled fetch from the
 `WatcherErrorKind` that stopped it. Two of the sentences `RunHistory.output` can
 hold are Koqentra' own, and a model could write either of them.
 
+**A worker with a condition gets quotes from the page with a judged change.**
+The model's decision carries up to three `{side, quote}` items, and
+`lib/watcher/evidence.ts` keeps only those that are really in the text the
+model was shown, as the page wrote them. They are stored in
+`RunHistory.evidence` (an array, `[]` when none checked out; SQL NULL on every
+run that does not quote), shown in their own section of the run's page, and set
+apart in the email by line prefixes. **Only existence is checked** — not that
+the quotes meet the condition or are about the right item — and **whether to
+email does not depend on them.** No extra model call is made.
+
 **The recipient is the owner and cannot be anything else.** There is no address
 on a worker, none in the form, and none in the submission: when a run finishes,
 the owner's `User` row is read through the routine and the message goes to

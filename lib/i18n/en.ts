@@ -1481,6 +1481,16 @@ Notes for the report:
    * enable. Koqentra's own page is offered second, for the reading rather than
    * the acting.
    */
+  "evidence.side.previous": "Before",
+  "evidence.side.current": "After",
+  "run.evidence.heading": "Quotes from the retrieved page",
+  "run.evidence.note": "These strings were checked to exist in the retrieved text. Whether they meet your condition, and whether they are about the right item, is the AI's judgement and has not been verified.",
+  "run.evidence.none": "No quote could be confirmed in the retrieved text",
+  "run.evidence.invalid": "The stored quotes cannot be read",
+  "notify.email.aiExplanation": "What the AI says:",
+  "notify.email.quotesHeading": "Quotes from the retrieved page:",
+  "notify.email.noQuotes": "No quote could be confirmed in the retrieved text.",
+  "notify.email.quotesNote": "* These strings were checked to exist in the retrieved text. Whether they meet your condition, and whether they are about the right item, is the AI's judgement and has not been verified. See the run details at the link below for the full record.",
   "notify.email.openMonitored": "Open monitored page:",
   /**
    * On the run's own page, beside what the run found.

@@ -796,7 +796,7 @@ describe("a website worker with a target condition", () => {
 
   function decides(notify: boolean) {
     mocks.execute.mockResolvedValue(
-      aiResult(JSON.stringify({ notify, summary: notify ? "May 2 opened." : "Only May 3." })),
+      aiResult(JSON.stringify({ notify, summary: notify ? "May 2 opened." : "Only May 3.", evidence: [] })),
     );
   }
 
@@ -817,6 +817,36 @@ describe("a website worker with a target condition", () => {
     if (sent === 1) {
       expect(subject()).toBe('[Koqentra] "Careers page" detected a change');
     }
+  });
+
+  /**
+   * The quotes the run kept are the quotes the email carries — checked against
+   * the page here, not taken from the AI's word for them.
+   */
+  it("carries the quotes that are in the page, and only those, into the email", async () => {
+    plan("all-workers", null);
+    waiting();
+    mocks.execute.mockResolvedValue(
+      aiResult(
+        JSON.stringify({
+          notify: true,
+          summary: "Two roles were added.",
+          evidence: [
+            { side: "previous", quote: "Not hiring" },
+            { side: "current", quote: "Hiring" },
+            { side: "current", quote: "Invented role" },
+          ],
+        }),
+      ),
+    );
+
+    await runRoutine("worker-1");
+
+    const lines = (mocks.send.mock.calls[0][0].text as string).split("\n");
+    expect(lines).toContain("| Two roles were added.");
+    expect(lines).toContain("Before | Not hiring");
+    expect(lines).toContain("After | Hiring");
+    expect(lines.join("\n")).not.toContain("Invented role");
   });
 
   it.each([

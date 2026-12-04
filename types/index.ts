@@ -1,3 +1,5 @@
+import type { EvidenceQuote } from "@/lib/watcher/evidence";
+
 /**
  * What a server action reports back to the UI.
  *
@@ -214,6 +216,14 @@ export type RunHistory = {
    * — which is why it belongs on one execution's page rather than in a list.
    */
   errorMessage: string | null;
+  /**
+   * Quotes from the page a change decision rests on, **checked only for being
+   * in the text the model was shown** — never for being right. An array
+   * (possibly empty) for a decided change of a worker with a condition; null
+   * for every other run; `"invalid"` for a stored value this version would not
+   * have written, which is never shown as checked quotes.
+   */
+  evidence: readonly EvidenceQuote[] | "invalid" | null;
 };
 
 /** A run joined with the name of the routine it belongs to. */

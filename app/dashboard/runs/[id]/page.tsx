@@ -18,7 +18,7 @@ import { promptVariables, renderPrompt } from "@/lib/prompt";
 import { getRun } from "@/lib/runs";
 import { requireUserId } from "@/lib/session";
 import { getUserLanguage, getUserTimezone } from "@/lib/users";
-import type { RunStatus } from "@/types";
+import type { RunHistoryDetail, RunStatus } from "@/types";
 
 /**
  * The title and description in the language the screen itself is in.
@@ -138,6 +138,53 @@ function OutputBlock({
   );
 }
 
+/**
+ * Quotes from the page a change decision rests on — in their own section,
+ * apart from what the AI wrote.
+ *
+ * **Shown as text, never rendered.** A quote is somebody else's page: it is a
+ * text node, not Markdown, not HTML and not a link. What was checked is said
+ * beside it — that the string is in the retrieved text, and nothing more.
+ *
+ * Absent for a run that was not judged with quotes (`null`); a stored value
+ * this version would not have written is said to be unreadable rather than
+ * shown as checked.
+ */
+function EvidenceSection({
+  evidence,
+  language,
+}: {
+  evidence: NonNullable<RunHistoryDetail["evidence"]>;
+  language: string;
+}) {
+  return (
+    <section className="mt-6" data-run-evidence>
+      <h2 className="text-sm font-medium tracking-tight">{t(language, "run.evidence.heading")}</h2>
+      <div className="mt-2 rounded-xl border p-4">
+        {evidence === "invalid" ? (
+          <p className="text-sm text-muted-foreground">{t(language, "run.evidence.invalid")}</p>
+        ) : evidence.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t(language, "run.evidence.none")}</p>
+        ) : (
+          <dl className="space-y-3">
+            {evidence.map((item, index) => (
+              <div key={index} data-evidence-side={item.side}>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  {t(language, item.side === "previous" ? "evidence.side.previous" : "evidence.side.current")}
+                </dt>
+                <dd className="mt-1 text-sm whitespace-pre-wrap break-words">{item.quote}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {evidence === "invalid" ? null : (
+          <p className="mt-3 text-xs text-muted-foreground">{t(language, "run.evidence.note")}</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default async function RunDetailPage({
   params,
 }: {
@@ -240,6 +287,11 @@ export default async function RunDetailPage({
             )}
           />
         )}
+
+        {/* Apart from the AI's answer above: what the app checked, said as such. */}
+        {run.status !== "failed" && run.evidence !== null ? (
+          <EvidenceSection evidence={run.evidence} language={language} />
+        ) : null}
 
         {/* Directly under the result, where somebody who has just read that a
             page changed will look for the page. Absent entirely for a worker
