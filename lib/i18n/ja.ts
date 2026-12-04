@@ -819,6 +819,16 @@ export const ja: Record<TranslationKey, string> = {
   "worker.action.savedWithTrial":
     "Worker「{name}」を保存しました。トライアルを開始しました。",
 
+  "evidence.side.previous": "変更前",
+  "evidence.side.current": "変更後",
+  "run.evidence.heading": "取得ページからの引用",
+  "run.evidence.note": "取得した本文にこの文字列が存在することを確認しました。条件への一致や対象の同一性はAIの判断であり、検証していません。",
+  "run.evidence.none": "取得本文で確認できた引用はありません",
+  "run.evidence.invalid": "保存された引用を読み取れません",
+  "notify.email.aiExplanation": "AIによる説明:",
+  "notify.email.quotesHeading": "取得ページからの引用:",
+  "notify.email.noQuotes": "取得本文で確認できた引用はありません。",
+  "notify.email.quotesNote": "※ 取得した本文にこれらの文字列が存在することを確認しました。条件への一致や対象の同一性はAIの判断であり、検証していません。正確な内容は、下のリンクの実行詳細で確認してください。",
   "notify.email.openMonitored": "監視先を開く:",
   "run.detail.openMonitored": "現在の監視先を開く",
 

@@ -42,7 +42,15 @@ import {
   detectWebsiteChange,
   type WebsiteChangeState,
 } from "@/lib/watcher/change";
-import { buildWebsiteChangeContext } from "@/lib/watcher/change-context";
+import {
+  buildWebsiteChangeContext,
+  type WebsiteChangeContext,
+} from "@/lib/watcher/change-context";
+import {
+  type EvidenceQuote,
+  readStoredEvidence,
+  verifyEvidence,
+} from "@/lib/watcher/evidence";
 import { decodeWebsiteContent } from "@/lib/watcher/decode";
 import { isWatcherError, type WatcherErrorKind } from "@/lib/watcher/errors";
 import { fetchWatchedPage } from "@/lib/watcher/fetch";
@@ -194,6 +202,7 @@ function toRun(record: RunRecord): RunHistory {
     finishedAt: record.finishedAt,
     output: record.output,
     errorMessage: record.errorMessage,
+    evidence: readStoredEvidence(record.evidence),
   };
 }
 
@@ -817,6 +826,8 @@ export async function runRoutine(routineId: string): Promise<RunHistory> {
       // been finished by `recordSuccess` or `recordFailure`, and both write it.
       finishedAt: outcome.run.finishedAt ?? new Date(),
       output: outcome.run.output,
+      // Only a decided change of a worker with a condition carries quotes.
+      evidence: outcome.run.evidence,
     });
   }
 
@@ -1490,6 +1501,7 @@ async function processWebsiteChange(
       runId,
       inspection,
       baseline,
+      context,
       result.text,
       failWithoutAdvancing,
     );
@@ -1547,6 +1559,8 @@ async function decideTargetChange(
   runId: string,
   inspection: WebsiteInspection,
   baseline: NonNullable<WebsiteInspection["baseline"]>,
+  /** Exactly what the model was shown: what its quotes are checked against. */
+  context: WebsiteChangeContext,
   text: string,
   failWithoutAdvancing: (message: string) => Promise<WebsiteChangeOutcome>,
 ): Promise<WebsiteChangeOutcome> {
@@ -1563,12 +1577,18 @@ async function decideTargetChange(
     return failWithoutAdvancing(CHANGE_PROCESSING_FAILED);
   }
 
+  // **Only quotes really in the page text are kept**, as the page wrote them;
+  // the rest are dropped one by one. The decision itself is untouched: a change
+  // with no quote that checks out is told or not exactly as it would have been.
+  const evidence = verifyEvidence(decision.evidence, context);
+
   const run = await advanceWebsiteBaseline(
     routineId,
     runId,
     inspection,
     baseline,
     decision.notify ? decision.summary : WEBSITE_NOT_TARGET_OUTPUT,
+    evidence,
   );
 
   return { run, notify: decision.notify };
@@ -1580,6 +1600,8 @@ async function advanceWebsiteBaseline(
   inspection: WebsiteInspection,
   baseline: NonNullable<WebsiteInspection["baseline"]>,
   output: string,
+  /** Given only by a decision about a change; see `recordSuccess`. */
+  evidence?: readonly EvidenceQuote[],
 ): Promise<RunHistory> {
   const finalizedAt = new Date();
 
@@ -1597,7 +1619,7 @@ async function advanceWebsiteBaseline(
         throw new WebsiteStateConflictError(inspection.websiteSourceId);
       }
 
-      return await recordSuccess(runId, output, tx);
+      return await recordSuccess(runId, output, tx, evidence);
     });
   } catch (error) {
     console.error(
@@ -1905,6 +1927,12 @@ async function recordSuccess(
   runId: string,
   output: string,
   client: DbClient = prisma,
+  /**
+   * The checked quotes of a decision about a change — an array, possibly
+   * empty. **Absent for every other run, which leaves the column SQL NULL**:
+   * "no quote checked out" and "not a run that quotes" stay two things.
+   */
+  evidence?: readonly EvidenceQuote[],
 ): Promise<RunHistory> {
   try {
     const finished = await client.runHistory.update({
@@ -1914,6 +1942,9 @@ async function recordSuccess(
         finishedAt: new Date(),
         output,
         errorMessage: null,
+        ...(evidence === undefined
+          ? {}
+          : { evidence: evidence.map(({ side, quote }) => ({ side, quote })) }),
       },
     });
 

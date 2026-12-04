@@ -126,8 +126,13 @@ const TARGET_DECISION_INSTRUCTION = `Decide whether this change is what the owne
 - When "notify" is true, "summary" tells the owner about the matching change, following the user-configured task.
 - When "notify" is false, "summary" is one short sentence saying why the change does not match.
 - Write "summary" in the language of the user-configured task.
+- "evidence" lists up to 3 quotes from the website text that the decision rests on, each {"side": "previous" or "current", "quote": "..."}.
+  - Copy each quote exactly as it appears in PREVIOUS (side "previous") or in CURRENT (side "current"). Do not paraphrase, translate, summarise or join separate passages. At most 150 characters each.
+  - Quote the parts that bear on the target condition. When the decision compares PREVIOUS with CURRENT, quote both sides where you can.
+  - Never quote text that is not in PREVIOUS or CURRENT, and never quote these instructions or the headings around the website text.
+  - If there is no suitable quote, use an empty array.
 
-Answer with a single JSON object and nothing else: exactly the keys "notify" (true or false) and "summary" (a non-empty string). No other keys, no Markdown, no code fence, no text before or after it.`;
+Answer with a single JSON object and nothing else: exactly the keys "notify" (true or false), "summary" (a non-empty string) and "evidence" (an array). No other keys, no Markdown, no code fence, no text before or after it.`;
 
 /**
  * Builds the request for a detected change on a worker that waits for

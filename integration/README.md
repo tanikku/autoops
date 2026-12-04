@@ -45,6 +45,14 @@ BILLING_TEST_DATABASE_URL=postgresql://billingtest:billingtest@localhost:55432/b
   pnpm test:billing:postgres
 ```
 
+`website-evidence.integration.ts` is skipped unless `KQ_EVIDENCE=1` is set,
+and removes the rows it creates:
+
+```sh
+KQ_EVIDENCE=1 BILLING_TEST_DATABASE_URL=... \
+  pnpm exec vitest run --config vitest.integration.config.mts integration/website-evidence.integration.ts
+```
+
 Afterwards, throw the database away:
 
 ```sh

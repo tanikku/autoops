@@ -1,8 +1,16 @@
+import {
+  type EvidenceQuote,
+  isEvidenceSide,
+  MAX_EVIDENCE_QUOTE_CHARS,
+  MAX_EVIDENCE_QUOTES,
+} from "@/lib/watcher/evidence";
+
 /**
  * What the model decided about a change to a page that waits for something.
  *
- * **Exactly two things, and nothing else.** Whether the change is the one the
- * owner waits for, and what to say about it. A model that adds a key, wraps the
+ * **Exactly three things, and nothing else.** Whether the change is the one the
+ * owner waits for, what to say about it, and the quotes from the page it rests
+ * on. A model that adds a key, wraps the
  * answer in prose or a code fence, or leaves the summary empty has not given an
  * answer this can stand behind, and the change is looked at again next time
  * rather than half-used now.
@@ -18,6 +26,11 @@ export type WebsiteTargetDecision = {
    * Trimmed, never empty.
    */
   readonly summary: string;
+  /**
+   * What the model says it quoted — **claimed, not checked.** Only
+   * `verifyEvidence` decides which of these were really in the page text.
+   */
+  readonly evidence: readonly EvidenceQuote[];
 };
 
 /**
@@ -43,13 +56,14 @@ export function isInvalidWebsiteTargetDecision(
   return error instanceof InvalidWebsiteTargetDecisionError;
 }
 
-const KEYS = ["notify", "summary"];
+const KEYS = ["notify", "summary", "evidence"];
 
 /**
  * Checks an already-parsed value against the decision's shape.
  *
  * Throws `InvalidWebsiteTargetDecisionError` for anything but an object with
- * exactly `notify` (a boolean) and `summary` (a string with something in it).
+ * exactly `notify` (a boolean), `summary` (a string with something in it) and
+ * `evidence` (up to three `{side, quote}` objects; an empty array is fine).
  */
 export function validateWebsiteTargetDecision(value: unknown): WebsiteTargetDecision {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -62,7 +76,11 @@ export function validateWebsiteTargetDecision(value: unknown): WebsiteTargetDeci
     throw new InvalidWebsiteTargetDecisionError("the answer has a key it should not");
   }
 
-  const { notify, summary } = value as { notify?: unknown; summary?: unknown };
+  const { notify, summary, evidence } = value as {
+    notify?: unknown;
+    summary?: unknown;
+    evidence?: unknown;
+  };
 
   if (typeof notify !== "boolean") {
     throw new InvalidWebsiteTargetDecisionError("the answer has no notify decision");
@@ -78,7 +96,38 @@ export function validateWebsiteTargetDecision(value: unknown): WebsiteTargetDeci
     throw new InvalidWebsiteTargetDecisionError("the answer's summary is empty");
   }
 
-  return { notify, summary: trimmed };
+  return { notify, summary: trimmed, evidence: validateEvidence(evidence) };
+}
+
+/** The claimed quotes: their shape only. Whether they are in the page is checked later. */
+function validateEvidence(value: unknown): EvidenceQuote[] {
+  if (!Array.isArray(value)) {
+    throw new InvalidWebsiteTargetDecisionError("the answer has no evidence list");
+  }
+
+  if (value.length > MAX_EVIDENCE_QUOTES) {
+    throw new InvalidWebsiteTargetDecisionError("the answer has too many quotes");
+  }
+
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      throw new InvalidWebsiteTargetDecisionError("a quote was not an object");
+    }
+    if (Object.keys(item).some((key) => key !== "side" && key !== "quote")) {
+      throw new InvalidWebsiteTargetDecisionError("a quote has a key it should not");
+    }
+    const { side, quote } = item as { side?: unknown; quote?: unknown };
+    if (!isEvidenceSide(side)) {
+      throw new InvalidWebsiteTargetDecisionError("a quote has no known side");
+    }
+    if (typeof quote !== "string" || quote.trim() === "") {
+      throw new InvalidWebsiteTargetDecisionError("a quote is empty");
+    }
+    if (quote.trim().length > MAX_EVIDENCE_QUOTE_CHARS) {
+      throw new InvalidWebsiteTargetDecisionError("a quote is too long");
+    }
+    return { side, quote: quote.trim() };
+  });
 }
 
 /**

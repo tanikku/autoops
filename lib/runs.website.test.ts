@@ -1709,7 +1709,7 @@ describe("a website worker with a target condition", () => {
   }
 
   function decides(notify: boolean, summary: string) {
-    mocks.execute.mockResolvedValue(aiResult(JSON.stringify({ notify, summary })));
+    mocks.execute.mockResolvedValue(aiResult(JSON.stringify({ notify, summary, evidence: [] })));
   }
 
   function moved(before: readonly string[], after: readonly string[]) {
@@ -1753,7 +1753,7 @@ describe("a website worker with a target condition", () => {
 
       expect(written()).toMatchObject({
         status: "completed",
-        output: JSON.stringify({ notify: false, summary: "Only May 3 changed." }),
+        output: JSON.stringify({ notify: false, summary: "Only May 3 changed.", evidence: [] }),
       });
     });
   });
@@ -1953,6 +1953,155 @@ describe("a website worker with a target condition", () => {
         output: notify ? "The awaited change happened." : WEBSITE_NOT_TARGET_OUTPUT,
       });
       expect(mocks.advanceIfCurrent).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /**
+   * Quotes from the page, checked for existence and kept apart from the AI's
+   * words. **Nothing about the decision changes with them**: the run, the
+   * baseline and whether anybody is told are what they were without quotes.
+   */
+  describe("quotes from the page", () => {
+    const PRICE_BEFORE = ["Blue Mug", "販売価格：10,000円"];
+    const PRICE_AFTER = ["Blue Mug", "販売価格：8,000円"];
+
+    function decidesWith(notify: boolean, evidence: unknown[]) {
+      mocks.execute.mockResolvedValue(
+        aiResult(JSON.stringify({ notify, summary: "The price dropped to 8,000 yen.", evidence })),
+      );
+    }
+
+    it("asks for quotes, without asking twice or for more tokens", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      decidesWith(true, []);
+
+      await runRoutine("worker-1");
+
+      expect(mocks.execute).toHaveBeenCalledTimes(1);
+      expect(sent().system).toContain('"evidence"');
+      expect(sent().system).toContain("Copy each quote exactly as it appears");
+      expect(sent().maxTokens).toBe(2_000);
+    });
+
+    it("a match with quotes that are in the page keeps them", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      decidesWith(true, [
+        { side: "previous", quote: "販売価格：10,000円" },
+        { side: "current", quote: "販売価格：8,000円" },
+      ]);
+
+      await runRoutine("worker-1");
+
+      expect(written()).toMatchObject({
+        status: "completed",
+        output: "The price dropped to 8,000 yen.",
+        evidence: [
+          { side: "previous", quote: "販売価格：10,000円" },
+          { side: "current", quote: "販売価格：8,000円" },
+        ],
+      });
+      expect(mocks.advanceIfCurrent).toHaveBeenCalledTimes(1);
+    });
+
+    it("a match whose quotes are not in the page is still a match, with none kept", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      decidesWith(true, [{ side: "current", quote: "販売価格：5,000円" }]);
+
+      await runRoutine("worker-1");
+
+      expect(written()).toMatchObject({
+        status: "completed",
+        output: "The price dropped to 8,000 yen.",
+        evidence: [],
+      });
+      expect(mocks.advanceIfCurrent).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps only the quotes that check out", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      decidesWith(true, [
+        { side: "previous", quote: "販売価格：8,000円" },
+        { side: "current", quote: "販売価格：8,000円" },
+      ]);
+
+      await runRoutine("worker-1");
+
+      expect(written().evidence).toEqual([{ side: "current", quote: "販売価格：8,000円" }]);
+    });
+
+    it("a change that is not the one waited for keeps its fixed sentence, and its quotes", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      decidesWith(false, [{ side: "current", quote: "販売価格：8,000円" }]);
+
+      await runRoutine("worker-1");
+
+      expect(written()).toMatchObject({
+        status: "completed",
+        output: WEBSITE_NOT_TARGET_OUTPUT,
+        evidence: [{ side: "current", quote: "販売価格：8,000円" }],
+      });
+    });
+
+    it("an answer whose quotes are malformed fails like any unusable answer, and moves nothing", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      decidesWith(true, [{ side: "after", quote: "販売価格：8,000円" }]);
+
+      await runRoutine("worker-1");
+
+      expect(written()).toMatchObject({ status: "failed" });
+      expect(written()).not.toHaveProperty("evidence");
+      expect(mocks.advanceIfCurrent).not.toHaveBeenCalled();
+    });
+
+    it("a model that fails writes no quotes", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      mocks.execute.mockRejectedValue(new Error("unavailable"));
+
+      await runRoutine("worker-1");
+
+      expect(written()).toMatchObject({ status: "failed" });
+      expect(written()).not.toHaveProperty("evidence");
+    });
+
+    it("an allowance that is spent asks nothing and writes no quotes", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      allowance.reserveAiProcessing.mockResolvedValueOnce({ granted: false, refusal: "exhausted" });
+
+      await runRoutine("worker-1");
+
+      expect(mocks.execute).not.toHaveBeenCalled();
+      expect(written()).not.toHaveProperty("evidence");
+    });
+
+    it("a page that did not change asks nothing and writes no quotes", async () => {
+      waitingFor(CONDITION);
+      moved(PRICE_BEFORE, PRICE_BEFORE);
+
+      await runRoutine("worker-1");
+
+      expect(mocks.execute).not.toHaveBeenCalled();
+      expect(written()).toMatchObject({ status: "completed" });
+      expect(written()).not.toHaveProperty("evidence");
+    });
+
+    it("a worker without a condition is asked in free text, and writes no quotes", async () => {
+      waitingFor(null);
+      moved(PRICE_BEFORE, PRICE_AFTER);
+      mocks.execute.mockResolvedValue(aiResult("The price changed."));
+
+      await runRoutine("worker-1");
+
+      expect(sent().system).not.toContain('"evidence"');
+      expect(written()).toMatchObject({ status: "completed", output: "The price changed." });
+      expect(written()).not.toHaveProperty("evidence");
     });
   });
 });

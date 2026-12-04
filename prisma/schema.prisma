@@ -224,6 +224,12 @@ model RunHistory {
   /// a database driver's — so it belongs on the execution's own page and not
   /// in a list someone is scanning.
   errorMessage String?
+  /// The quotes from the page a change decision rests on, **checked only for
+  /// being in the text the model was shown** (`lib/watcher/evidence.ts`) —
+  /// never for being right. An array of `{side, quote}`, possibly empty, on a
+  /// completed decision about a change for a worker with a condition.
+  /// **SQL NULL on every other run**, including every run that predates it.
+  evidence     Json?
   routine      Routine   @relation(fields: [routineId], references: [id], onDelete: Cascade)
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
