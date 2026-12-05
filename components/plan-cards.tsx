@@ -8,7 +8,7 @@ import {
   CheckoutPlanButton,
   type CheckoutPlanLabels,
 } from "@/components/checkout-plan-button";
-import { t } from "@/lib/i18n";
+import { t, type TranslationKey } from "@/lib/i18n";
 
 /**
  * The three plans, and what a lower allowance would mean for workers already
@@ -33,7 +33,18 @@ import { t } from "@/lib/i18n";
  */
 
 /** One allowance line, as a plan card lists it. */
-function allowanceLines(plan: PricedPlan, language: string): string[] {
+/**
+ * What a plan allows, in the account's words, from the plan's own definition.
+ *
+ * **Shared with the landing page's pricing**, so a number is written in one
+ * place. The landing page leaves the YouTube allowance out to keep its message
+ * on watching pages; nothing else differs.
+ */
+export function allowanceLines(
+  plan: Pick<PricedPlan, "definition">,
+  language: string,
+  { discovery = true }: { discovery?: boolean } = {},
+): string[] {
   const { definition } = plan;
   const lines = [
     t(language, "pricing.allowance.activeWorkers", {
@@ -45,9 +56,13 @@ function allowanceLines(plan: PricedPlan, language: string): string[] {
     t(language, "pricing.allowance.manualRun", {
       limit: definition.manualRunLimit,
     }),
-    t(language, "pricing.allowance.discovery", {
-      limit: definition.discoveryLimit,
-    }),
+    ...(discovery
+      ? [
+          t(language, "pricing.allowance.discovery", {
+            limit: definition.discoveryLimit,
+          }),
+        ]
+      : []),
     t(
       language,
       definition.email === "one-worker"
@@ -69,6 +84,16 @@ function allowanceLines(plan: PricedPlan, language: string): string[] {
 
   return lines;
 }
+
+/** Who each plan suits, said once for the landing page and the billing page. */
+export const planAudienceKeys = {
+  lite: "pricing.audience.lite",
+  standard: "pricing.audience.standard",
+  pro: "pricing.audience.pro",
+} as const satisfies Record<CheckoutAttemptPlan, TranslationKey>;
+
+/** The plan shown as the recommendation: a suggestion, never a claim about popularity. */
+export const RECOMMENDED_PLAN: CheckoutAttemptPlan = "standard";
 
 function standingBadge(standing: PlanStanding, language: string) {
   if (standing === "below-limit") {
@@ -275,8 +300,8 @@ export function PlanCards({
 }) {
   return (
     /* Three across from `lg`, one column on a phone. The middle card carries a
-       heavier border and nothing else: no claim about what is popular, because
-       no number here supports one. */
+       heavier border and a "Recommended" badge — a suggestion of what fits, and
+       no claim about what is popular, because no number here supports one. */
     <div className="mt-6 grid gap-4 lg:grid-cols-3">
       {plans.map((plan) => (
         <Card
@@ -288,8 +313,14 @@ export function PlanCards({
               <h3 className="text-base font-semibold tracking-tight">
                 {t(language, planNameKeyFor(plan.id))}
               </h3>
-              {standingBadge(plan.standing, language)}
+              {standingBadge(plan.standing, language) ??
+                (plan.id === RECOMMENDED_PLAN ? (
+                  <Badge variant="outline">{t(language, "landing.pricing.recommended")}</Badge>
+                ) : null)}
             </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t(language, planAudienceKeys[plan.id])}
+            </p>
 
             <p className="mt-2 text-xl font-semibold tracking-tight">
               {t(language, "pricing.price.monthly", {

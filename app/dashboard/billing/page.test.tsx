@@ -1540,3 +1540,33 @@ describe("an admin-granted beta account allowed to buy", () => {
     expect(buttonProps.map((props) => props.plan)).toEqual(["lite", "standard", "pro"]);
   });
 });
+
+/**
+ * Who each plan suits, and the one recommendation — the same words the landing
+ * page uses. A suggestion of fit, never a claim about popularity.
+ */
+describe("billing — who each plan suits", () => {
+  it("says who each plan is for, and recommends Standard only", async () => {
+    mocks.getUserLanguage.mockResolvedValue("ja");
+
+    const html = (await render()).replace(/<!-- -->/g, "");
+
+    expect(html).toContain("身近な確認作業を任せたい方に");
+    expect(html).toContain("複数の確認作業をまとめたい方に");
+    expect(html).toContain("仕事でも幅広く活用したい方に");
+    expect(html.match(/>おすすめ</g)).toHaveLength(1);
+    expect(html.indexOf(">おすすめ<")).toBeGreaterThan(html.indexOf("複数の確認作業をまとめたい方に") - 400);
+    for (const claim of ["人気", "No.1", "一番"]) {
+      expect(html).not.toContain(claim);
+    }
+  });
+
+  it("in English too", async () => {
+    mocks.getUserLanguage.mockResolvedValue("en");
+
+    const html = (await render()).replace(/<!-- -->/g, "");
+
+    expect(html).toContain("For bringing several checks together");
+    expect(html.match(/>Recommended</g)).toHaveLength(1);
+  });
+});
