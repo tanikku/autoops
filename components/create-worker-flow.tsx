@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { QuickWatchForm } from "@/components/quick-watch-form";
 import { RoutineForm } from "@/components/routine-form";
 import { TemplateWatchForm } from "@/components/template-watch-form";
 import { Button } from "@/components/ui/button";
@@ -241,14 +242,21 @@ export function CreateWorkerFlow({
 
   return (
     <>
-      {trialNote && !template ? (
+      {/* On the first screen the note sits before Quick Web Monitoring's start
+          button instead, where the trial would actually begin. */}
+      {trialNote && !template && purpose !== null ? (
         <div className="mt-4 rounded-lg border border-border bg-muted/40 p-4">
           <p className="text-sm text-muted-foreground">{trialNote}</p>
         </div>
       ) : null}
 
       {purpose === null ? (
-        <FirstChoice language={language} onChoose={setPurpose} />
+        <>
+          {/* **The quickest way in comes first, as a form, not behind a card.**
+              Every earlier way to hire stays below, unchanged. */}
+          <QuickWatchForm {...formProps} trialNote={trialNote} />
+          <FirstChoice language={language} onChoose={setPurpose} />
+        </>
       ) : (
         <div className="mt-6">
           <Button

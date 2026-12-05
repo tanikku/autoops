@@ -54,6 +54,11 @@ function hidden(html: string, name: string): string | null {
   return new RegExp(`<input type="hidden" name="${name}" value="([^"]*)"`).exec(html)?.[1] ?? null;
 }
 
+/** The purpose choice, after Quick Web Monitoring at the top of the first screen. */
+function choice(html: string, language = "ja"): string {
+  return html.slice(html.indexOf(t(language, "create.purpose.heading")));
+}
+
 const PRIMARY = ["create.purpose.web.title", "create.purpose.ai.title"] as const;
 
 const RECOMMENDED = [
@@ -118,7 +123,7 @@ describe("the first screen", () => {
 
   /** Reordered, not removed: every earlier way in is still one click away. */
   it.each(["ja", "en"])("keeps every other use under a toggle, in %s", (language) => {
-    const html = render(null, language);
+    const html = choice(render(null, language), language);
     const details = /<details[^>]*>([\s\S]*?)<\/details>/.exec(html)?.[1] ?? "";
 
     expect(details).toMatch(/^<summary/);
@@ -130,7 +135,7 @@ describe("the first screen", () => {
   });
 
   it("makes every card one button", () => {
-    const html = render();
+    const html = choice(render());
     const buttons = html.match(/<button type="button"/g) ?? [];
 
     expect(buttons).toHaveLength(PRIMARY.length + RECOMMENDED.length + OTHERS.length);
@@ -145,11 +150,13 @@ describe("the first screen", () => {
     expect(html).toContain(t("ja", "create.purpose.guide.nextRun"));
   });
 
-  it("offers no price-drop card and no form", () => {
+  it("offers no price-drop card, and Quick Web Monitoring is its only form", () => {
     const html = render();
 
     expect(html).not.toContain("値下がり");
-    expect(html).not.toContain("<form");
+    expect(html.match(/<form/g)).toHaveLength(1);
+    expect(html.indexOf("<form")).toBeGreaterThan(html.indexOf("data-quick-watch"));
+    expect(choice(html)).not.toContain("<form");
   });
 
   it("puts the AI draft away until the person builds their own", () => {
@@ -385,5 +392,151 @@ describe("building your own", () => {
 
   it("keeps discovery as the YouTube recommendation it is", () => {
     expect(html).toContain(t("ja", "worker.kind.discoveryOption"));
+  });
+});
+
+/**
+ * Quick Web Monitoring: a page and when to be told, at the top of the first
+ * screen. Everything it fills in goes through the same action as every hire.
+ */
+describe("quick web monitoring", () => {
+  /** The opening tag of the element with this id, wherever the id sits in it. */
+  const el = (html: string, id: string) =>
+    new RegExp(`<[a-z]+[^>]* id="${id}"[^>]*>`).exec(html)?.[0] ?? "";
+
+  it.each(["ja", "en"])("leads the first screen, before every other way in, in %s", (language) => {
+    const html = render(null, language);
+
+    expect(html).toContain(t(language, "quick.heading"));
+    expect(html).toContain(t(language, "quick.description"));
+    expect(html.indexOf("data-quick-watch")).toBeLessThan(
+      html.indexOf(t(language, "create.purpose.heading")),
+    );
+  });
+
+  it("asks for two things, both required", () => {
+    const html = render();
+
+    expect(el(html, "quick-websiteUrl")).toContain("required");
+    expect(el(html, "quick-websiteUrl")).toContain('type="url"');
+    expect(el(html, "quick-targetCondition")).toContain("required");
+    expect(el(html, "quick-targetCondition")).toContain('maxLength="1000"');
+    expect(html).toContain("監視したいページのURL");
+    expect(html).toContain("どんなときに知らせてほしいですか？");
+  });
+
+  it("sends a website worker with the fixed instruction, and no name until one is given", () => {
+    const ja = render();
+    const en = render(null, "en");
+
+    expect(hidden(ja, "kind")).toBe("website");
+    expect(hidden(ja, "prompt")).toBe("監視条件に関係するページの変化を簡潔に報告してください。");
+    expect(hidden(en, "prompt")).toBe("Briefly report page changes relevant to the monitoring condition.");
+    expect(el(ja, "quick-name")).not.toContain("required");
+    expect(el(ja, "quick-name")).toContain('value=""');
+  });
+
+  it("offers the examples as buttons that fill an empty box", () => {
+    const html = render();
+
+    for (const example of [
+      "この商品のブラックが再入荷したら",
+      "価格が5,000円以下になったら",
+      "新しい募集情報が掲載されたら",
+      "希望日にホテルの空室が出たら",
+    ]) {
+      expect(html).toContain(example);
+    }
+    expect(html).toContain("監視がうまくいくことを保証するものではありません");
+  });
+
+  it("checks every 6 hours by default, says so outside the advanced settings, and folds those away", () => {
+    const html = render();
+    const quick = html.slice(html.indexOf("data-quick-watch"), html.indexOf(t("ja", "create.purpose.heading")));
+    const select = /<select[^>]*id="quick-frequency"[^>]*>([\s\S]*?)<\/select>/.exec(quick)?.[1] ?? "";
+
+    expect([...select.matchAll(/value="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "every-6-hours",
+      "every-3-hours",
+      "daily",
+    ]);
+    expect(select).toMatch(/<option value="every-6-hours" selected="">/);
+    expect(quick).toContain("確認頻度: 6時間ごと");
+    expect(quick.indexOf("確認頻度: 6時間ごと")).toBeLessThan(quick.indexOf("<details"));
+    expect(/<details[^>]*>/.exec(quick)?.[0]).not.toContain("open");
+    expect(quick).not.toContain('value="manual"');
+  });
+
+  it("leaves email off, and says what that means", () => {
+    const html = render();
+
+    expect(el(html, "emailNotificationsEnabled")).not.toContain("checked");
+    expect(html).toContain("メール通知をONにしない場合、メールは届きません。結果はKoqentraの画面で確認できます。");
+  });
+
+  it("says the first check only records the page, before the buttons", () => {
+    const html = render();
+    const note = html.indexOf("最初の確認でページの内容を記録します。その後、ページの変化をAIが判定します。");
+
+    expect(note).toBeGreaterThan(-1);
+    expect(html).toContain("すでに条件を満たしている場合でも、初回の確認では通知されません。");
+    expect(note).toBeLessThan(html.indexOf('value="active"'));
+    for (const promise of ["今すぐ", "すぐ通知", "必ず通知", "現在の在庫状況をAIが判定"]) {
+      expect(html).not.toContain(promise);
+    }
+  });
+
+  it("starts or drafts with two buttons, draft first in the document", () => {
+    const html = render();
+    const quick = html.slice(html.indexOf("data-quick-watch"), html.indexOf(t("ja", "create.purpose.heading")));
+
+    expect(quick.indexOf('value="draft"')).toBeLessThan(quick.indexOf('value="active"'));
+    expect(quick).toContain("監視を開始");
+    expect(quick).toContain("下書き保存");
+  });
+
+  it("puts the trial note before the start button, once", () => {
+    const html = render(null, "ja", { trialNote: "TRIAL-NOTE" });
+
+    expect(html.match(/TRIAL-NOTE/g)).toHaveLength(1);
+    expect(html.indexOf("TRIAL-NOTE")).toBeLessThan(html.indexOf('value="active"'));
+    expect(html.indexOf("TRIAL-NOTE")).toBeGreaterThan(html.indexOf("data-quick-first-run"));
+  });
+
+  it("is in English too", () => {
+    const html = render(null, "en");
+
+    expect(html).toContain("Quick Web Monitoring");
+    expect(html).toContain("Start monitoring");
+    expect(html).toContain("Checked: Every 6 hours");
+    expect(html).toContain("Even if the condition is already met, the first check sends no notification.");
+  });
+
+  it("is not on any other screen", () => {
+    for (const purpose of ["web", "hotel", "restock", "website", "ai", "free"] as const) {
+      expect(render(purpose)).not.toContain("data-quick-watch");
+    }
+  });
+});
+
+const { quickWatchName } = await import("@/components/quick-watch-form");
+
+describe("the name a quick watch gets", () => {
+
+  it("is the page's host", () => {
+    expect(quickWatchName("https://shop.example.com/items/42?x=1", "ja")).toBe("shop.example.com の監視");
+    expect(quickWatchName("https://shop.example.com/items/42", "en")).toBe("Monitor shop.example.com");
+  });
+
+  it("never throws on an address that does not parse, and is empty for nothing", () => {
+    expect(quickWatchName("not a url", "ja")).toBe("not a url の監視");
+    expect(quickWatchName("   ", "ja")).toBe("");
+  });
+
+  it("stays within the name's limit", () => {
+    const long = `https://${"a".repeat(60)}.${"b".repeat(60)}.example`;
+
+    expect(quickWatchName(long, "ja").length).toBeLessThanOrEqual(100);
+    expect(quickWatchName(long, "ja").endsWith(" の監視")).toBe(true);
   });
 });

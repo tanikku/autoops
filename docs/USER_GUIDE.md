@@ -145,6 +145,35 @@ it.*
 
 ## 5. Creating your first Worker
 
+### Quick Web Monitoring
+
+The quickest way to start is at the top of **Hire Worker**: **Quick Web
+Monitoring** asks for two things only.
+
+1. The URL of the page to watch.
+2. When you want to be told — in your own words, for example "When the price is
+   5,000 yen or less". The example buttons fill an empty box; they never replace
+   what you typed.
+3. Press **Start monitoring**, or **Save as draft** to keep it switched off.
+
+Everything else is filled in for you, and can be changed under **Advanced
+settings** before you start, or by editing the Worker afterwards:
+
+| Setting | What it gets |
+| --- | --- |
+| **Name** | "Monitor {the page's host}" unless you type one |
+| **Frequency** | Every 6 hours (also every 3 hours, or daily) |
+| **Instructions** | "Briefly report page changes relevant to the monitoring condition." |
+| **Email notifications** | Off — tick the box to turn them on, within your plan's email rules |
+
+**The first check records the page as it is; AI judges the changes after
+that.** If the page already meets your condition when you start, the first
+check does not tell you — you hear about it when the page next changes in a way
+that meets it. Starting your first active Worker starts the trial, as it does
+from any other form.
+
+### Other ways to create
+
 1. Press **Hire Worker** on the dashboard.
 2. Optionally pick a template — see [section 6](#6-using-a-template).
 3. Fill in the fields:
