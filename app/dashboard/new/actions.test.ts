@@ -2759,3 +2759,133 @@ describe("createRoutineAction — watch templates in English", () => {
     });
   });
 });
+
+/**
+ * Quick Web Monitoring sends nothing the action does not already accept: what
+ * it fills in for the person is ordinary form data, judged like any other hire.
+ * The submission below is exactly what the form sends.
+ */
+describe("createRoutineAction — a Quick Web Monitoring submission", () => {
+  function quick(overrides: Record<string, string> = {}) {
+    const data = new FormData();
+    data.set("kind", "website");
+    data.set("prompt", "監視条件に関係するページの変化を簡潔に報告してください。");
+    data.set("websiteUrl", "https://shop.example.com/items/42");
+    data.set("targetCondition", "価格が5,000円以下になったら");
+    data.set("name", "shop.example.com の監視");
+    data.set("frequency", "every-6-hours");
+    data.set("runAt", "09:00");
+    data.set("status", "active");
+    for (const [key, value] of Object.entries(overrides)) {
+      data.set(key, value);
+    }
+    return data;
+  }
+  const saved = () => mocks.createRoutine.mock.calls[0][0] as Record<string, unknown>;
+
+  it("starting it hires an active website worker that runs every 6 hours, with the condition", async () => {
+    const result = await createRoutineAction(null, quick());
+
+    expect(result?.status).toBe("success");
+    expect(saved()).toMatchObject({
+      kind: "website",
+      name: "shop.example.com の監視",
+      prompt: "監視条件に関係するページの変化を簡潔に報告してください。",
+      targetCondition: "価格が5,000円以下になったら",
+      status: "active",
+      frequency: "every-6-hours",
+      runAtMinutes: 540,
+      emailNotificationsEnabled: false,
+    });
+    expect(saved().nextRunAt).toBeInstanceOf(Date);
+    expect(mocks.createWebsiteSource).toHaveBeenCalledWith(
+      "worker-1",
+      "https://shop.example.com/items/42",
+      TX,
+    );
+  });
+
+  it("a name the person gives is the one saved", async () => {
+    await createRoutineAction(null, quick({ name: "Black mug" }));
+
+    expect(saved().name).toBe("Black mug");
+  });
+
+  it("saving a draft hires a draft, and starts no trial", async () => {
+    const result = await createRoutineAction(null, quick({ status: "draft" }));
+
+    expect(result?.status).toBe("success");
+    expect(saved().status).toBe("draft");
+    expect(mocks.createSubscription).not.toHaveBeenCalled();
+  });
+
+  it("starting the first one starts the trial, as any first active hire does", async () => {
+    await createRoutineAction(null, quick());
+
+    expect(mocks.createSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it("an address that is not one is refused, and nothing is written", async () => {
+    const result = await createRoutineAction(null, quick({ websiteUrl: "not a url", name: "not a url の監視" }));
+
+    expect(result?.status).toBe("error");
+    expect(result?.errors?.websiteUrl).toBeTruthy();
+    expect(mocks.createRoutine).not.toHaveBeenCalled();
+  });
+
+  it("a condition over its limit is refused", async () => {
+    const result = await createRoutineAction(null, quick({ targetCondition: "x".repeat(1_001) }));
+
+    expect(result?.status).toBe("error");
+    expect(result?.errors?.targetCondition).toBeTruthy();
+    expect(mocks.createRoutine).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The form will not send an empty condition; the server does not insist on
+   * one, exactly as for any website worker. What it would hire is a watch that
+   * summarises every change — not something the form can produce.
+   */
+  it("an empty condition sent anyway is a website worker without one, as before", async () => {
+    const result = await createRoutineAction(null, quick({ targetCondition: "" }));
+
+    expect(result?.status).toBe("success");
+    expect(saved().targetCondition ?? null).toBeNull();
+  });
+
+  it("cannot get past the active limit", async () => {
+    mocks.countRoutines.mockResolvedValueOnce(0).mockResolvedValueOnce(ACTIVE_WORKER_LIMIT);
+
+    const result = await createRoutineAction(null, quick());
+
+    expect(result?.status).toBe("error");
+    expect(result?.errors?.status).toBeTruthy();
+    expect(mocks.createRoutine).not.toHaveBeenCalled();
+  });
+
+  it("cannot get past the one emailing worker of a Lite plan", async () => {
+    emailChoice.findChosen.mockReset().mockResolvedValue({ id: "worker-0", name: "Morning brief" });
+    emailChoice.setChosen.mockReset().mockResolvedValue({});
+    emailChoice.switchOff.mockReset().mockResolvedValue({ count: 1 });
+    mocks.findSubscription.mockResolvedValue({
+      userId: "google-sub-1",
+      plan: "lite",
+      state: "active",
+      trialStartedAt: null,
+      trialEndsAt: null,
+      trialConsumedAt: null,
+      trialForfeitedAt: null,
+      currentPeriodStart: null,
+      currentPeriodEnd: null,
+      notificationWorkerId: "worker-0",
+      source: "stripe",
+      expiresAt: null,
+    });
+
+    const result = await createRoutineAction(null, quick({ emailNotificationsEnabled: "on" }));
+
+    expect(result?.status).toBe("error");
+    expect(result?.errors?.emailNotificationsEnabled).toContain("Morning brief");
+    expect(mocks.createRoutine).not.toHaveBeenCalled();
+  });
+});
