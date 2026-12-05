@@ -95,123 +95,313 @@ function findForm(node: unknown): ReactElement | null {
   return null;
 }
 
+type FullQuery = Query & { lang?: string };
+const textIn = async (query: FullQuery) =>
+  renderToStaticMarkup(await Home({ searchParams: Promise.resolve(query) }))
+    .replace(/<!-- -->|<wbr\/>/g, "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ");
+const flat = async (query: Query = {}) => (await text(query)).replace(/\s+/g, " ");
+
+const { getPlanDefinition } = await import("@/lib/plans");
+const { MONTHLY_YEN } = await import("@/lib/billing/pricing");
+const { generateMetadata } = await import("@/app/page");
+
 describe("what the product says it is", () => {
-  it("leads with handing daily checks to AI", async () => {
-    expect(await text()).toContain("毎日の確認作業を、AIに任せる。");
+  it("leads with the promise and what Koqentra does", async () => {
+    const page = await flat();
+
+    expect(page).toContain("もう、何度も確認しなくていい。");
+    expect(page).toContain(
+      "気になるページをKoqentraが定期的に確認し、あなたが指定した条件に関係する変化をAIが判定して知らせます。",
+    );
   });
 
-  /** A phone wraps the headline after the comma, not mid-phrase. */
   it("lets the headline wrap only after the comma", async () => {
+    expect(await render()).toContain("もう、<wbr/>何度も確認しなくていい。");
+  });
+
+  it("names the six uses, each with an example condition", async () => {
+    const html = await render();
+    const page = await flat();
+
+    expect(html.match(/data-use-case="/g)).toHaveLength(6);
+    for (const title of [
+      "ホテルの空室",
+      "商品の再入荷",
+      "価格の変化",
+      "求人・募集情報",
+      "補助金・自治体の情報",
+      "その他のWebページ",
+    ]) {
+      expect(page).toContain(title);
+    }
+    expect(page).toContain("希望日にホテルの空室が出たら");
+    expect(page).toContain("すべてのページで同じように監視できることを保証するものではありません");
+  });
+
+  it("explains how to start in three steps", async () => {
     const html = await render();
 
-    expect(html).toContain("毎日の確認作業を、<wbr/>AIに任せる。");
-    expect(html).toMatch(/<h1 class="[^"]*break-keep/);
+    expect(html.match(/data-step="/g)).toHaveLength(3);
+    const steps = html.slice(html.indexOf('id="steps-heading"'), html.indexOf('id="pricing"'));
+    expect(steps.indexOf("URLを入力")).toBeGreaterThan(-1);
+    expect(steps.indexOf("URLを入力")).toBeLessThan(steps.indexOf("条件を入力"));
+    expect(steps.indexOf("条件を入力")).toBeLessThan(steps.indexOf("監視を開始"));
   });
 
-  it("says what Workers do and what Creator does", async () => {
-    const page = await text();
+  /** The product's focus is watching pages; Creator is not presented here. */
+  it("does not present Creator or social posting", async () => {
+    for (const language of ["ja", "en"]) {
+      const page = await textIn({ lang: language });
 
-    expect(page).toContain(
-      "指定したWebページの変更確認や、定期的なAI処理をWorkerに任せられます。",
-    );
-    expect(page).toContain("文章の分析やSNS向け投稿案の作成には、Creatorも利用できます。");
-    expect(page).toContain("Webページの変更確認や定期的なAI処理。");
-    expect(page).toContain("文章の分析、投稿先の適性判断、投稿案の作成。");
-  });
-
-  it("names the three example uses", async () => {
-    const page = await text();
-
-    for (const use of ["自治体のお知らせ", "商品価格・再入荷", "採用・募集情報"]) {
-      expect(page).toContain(use);
+      for (const word of ["Creator", "SNS", "投稿", "social", "post drafts"]) {
+        expect(page, `${language}: ${word}`).not.toContain(word);
+      }
     }
   });
 
-  /**
-   * **The first question an editor that writes posts invites.** Somebody
-   * handing over unpublished writing deserves to be told what happens to it
-   * before they hand it over, not only in a policy page.
-   */
-  it("says plainly that it publishes nothing", async () => {
-    expect(await text()).toContain("自動で投稿することはありません。");
+  it("says what to know before starting, below the first view", async () => {
+    const page = await flat();
+
+    for (const note of [
+      "ログインが必要なページは確認できません。",
+      "リアルタイムの監視ではありません。",
+      "最初の確認ではページの内容を記録します。その後の変化が条件に関係するかをAIが判定します。",
+      "最初から条件を満たしている場合、初回の確認では通知されません。",
+      "メールで知らせるには、Workerごとの通知設定と、ご利用のプランでの利用権限が必要です。",
+      "AIの判定は正確さを保証するものではありません。",
+    ]) {
+      expect(page).toContain(note);
+    }
+    expect(page.indexOf("ご利用前に知っておいていただきたいこと")).toBeGreaterThan(
+      page.indexOf("料金プラン"),
+    );
   });
 
-  it.each([
-    "Automate recurring AI workflows.",
-    "Create AI routines once. Run forever.",
-    "Your AI content editor.",
-  ])("no longer says %o", async (old) => {
-    expect(await text()).not.toContain(old);
-  });
+  it("answers the six questions", async () => {
+    const html = await render();
+    const page = await flat();
 
-  /** The page is Japanese, and says so even where the document says English. */
-  it("declares the page Japanese", async () => {
-    expect(await render()).toMatch(/^<div lang="ja"/);
+    expect(html.match(/data-faq="/g)).toHaveLength(6);
+    for (const question of [
+      "登録だけで料金はかかりますか?",
+      "無料トライアルはいつ始まりますか?",
+      "トライアル終了後はどうなりますか?",
+      "どんなページを監視できますか?",
+      "通知はどのように届きますか?",
+      "有料プランは購入できますか?",
+    ]) {
+      expect(page).toContain(question);
+    }
+    expect(page).toContain("自動で料金が発生することはありません");
   });
 });
 
-/**
- * **Only what runs today.** Koqentra holds no social account, sends nothing
- * anywhere, measures nothing, and builds no lasting picture of anybody —
- * `CreatorMemory` exists in the schema and no code reads or writes it.
- *
- * **The denial is not the claim.** "Nothing is posted automatically" contains
- * the word *automatically*, so a check for that word alone would fail on the
- * one sentence that makes the page honest. These look for the assertions
- * instead, and the test below keeps the denial itself present.
- */
 describe("what it must not promise", () => {
-  it.each([
-    "automatically post",
-    "automatically publish",
-    "we post for you",
-    "posts for you",
-    "connect your social",
-    "learns your",
-    "remembers your",
-    "memory",
-    "analytics",
-    "track performance",
-    "engagement",
-  ])("does not claim %o", async (claim) => {
-    expect((await text()).toLowerCase()).not.toContain(claim);
-  });
+  it.each(["ja", "en"])("makes none of the forbidden promises, in %s", async (language) => {
+    const page = (await textIn({ lang: language })).toLowerCase();
 
-  it.each(["投稿します", "代わりに投稿", "SNSアカウントと連携", "検索して", "残り"])(
-    "does not claim %o",
-    async (claim) => {
-      expect(await text()).not.toContain(claim);
-    },
-  );
-
-  it("keeps the denial that those checks are written around", async () => {
-    expect(await text()).toContain("自動で投稿することはありません。");
+    for (const promise of [
+      "必ず通知",
+      "すべてのサイト",
+      "あらゆる",
+      "即座",
+      "精度を保証",
+      "根拠",
+      "人気",
+      "no.1",
+      "always notif",
+      "every site",
+      "any website",
+      "instantly",
+      "guaranteed accuracy",
+      "most popular",
+    ]) {
+      expect(page, promise).not.toContain(promise);
+    }
+    // "real-time" appears only as what the product is not.
+    expect(page.match(/リアルタイム|real-time/g)?.length ?? 0).toBe(1);
   });
 });
 
 /**
- * **Signing in starts nothing.** The trial begins when the first worker is
- * switched on, so the button may not say it starts one.
+ * **Prices and allowances come from the catalogue**, so a change there is a
+ * change here and nothing is written twice.
  */
+describe("the pricing", () => {
+  it("shows the trial and the three plans, with Standard recommended", async () => {
+    const html = await render();
+
+    for (const id of ["trial", "lite", "standard", "pro"]) {
+      expect(html).toContain(`data-plan="${id}"`);
+    }
+    const standard = html.slice(html.indexOf('data-plan="standard"'), html.indexOf('data-plan="pro"'));
+    expect(standard).toContain("おすすめ");
+    expect(html.match(/おすすめ/g)).toHaveLength(1);
+  });
+
+  it.each(["lite", "standard", "pro"] as const)("shows %s as it is defined", async (id) => {
+    const html = await render();
+    const start = html.indexOf(`data-plan="${id}"`);
+    const next = html.indexOf("data-plan=", start + 10);
+    const card = html.slice(start, next < 0 ? undefined : next).replace(/<!-- -->/g, "");
+    const plan = getPlanDefinition(id);
+
+    expect(card).toContain(`月額 ${MONTHLY_YEN[id].toLocaleString("en-US")} 円`);
+    expect(card).toContain(`同時に稼働できるWorker数 ${plan.activeWorkerLimit} 件`);
+    expect(card).toContain(`AI処理 月 ${plan.aiProcessingLimit} 回`);
+    expect(card).toContain(`手動実行 月 ${plan.manualRunLimit} 回`);
+    expect(card).toContain(
+      plan.email === "one-worker" ? "1 つの Worker からメール通知" : "すべての Worker からメール通知",
+    );
+    expect(card).toContain(
+      plan.history.kind === "days" ? `実行履歴 ${plan.history.days} 日分` : "",
+    );
+    expect(card).not.toContain("YouTube");
+  });
+
+  it("matches the agreed numbers", async () => {
+    const page = await flat();
+
+    expect(page).toContain("月額 780 円");
+    expect(page).toContain("月額 1,480 円");
+    expect(page).toContain("月額 2,480 円");
+  });
+
+  it("shows the trial from its definition, counted over the trial", async () => {
+    const html = (await render()).replace(/<!-- -->/g, "");
+    const trial = getPlanDefinition("trial");
+    const card = html.slice(html.indexOf('data-plan="trial"'), html.indexOf('data-plan="lite"'));
+
+    expect(card).toContain("14日間 無料");
+    expect(card).toContain("最初のWorkerを「有効」にした時点で始まります");
+    expect(card).toContain(`同時に稼働できるWorker数 ${trial.activeWorkerLimit} 件`);
+    expect(card).toContain(`AI処理 ${trial.aiProcessingLimit} 回(トライアル期間中)`);
+    expect(card).toContain(`手動実行 ${trial.manualRunLimit} 回(トライアル期間中)`);
+    expect(card).toContain("すべての Worker からメール通知");
+  });
+
+  it("says plainly that purchase is limited, and offers no way to buy", async () => {
+    const html = await render();
+
+    expect(await flat()).toContain(
+      "有料プランは順次受付しています。現在、購入できるアカウントは限定されています。",
+    );
+    expect(html).not.toContain("/dashboard/billing");
+    expect(html).not.toContain("checkout");
+  });
+
+  it("tells AI processing apart from checking a page, and email entitlement from delivery", async () => {
+    const page = await flat();
+
+    expect(page).toContain("変更がない確認ではAI処理を使いません。");
+    expect(page).toContain("メール通知は、Workerごとに通知をONにした場合に届きます。");
+  });
+});
+
 describe("the call to action", () => {
-  it("says to register with Google and try it", async () => {
-    expect(await text()).toContain("Googleで無料登録して試す");
+  const publicBeta = (limit = "10", enabled = "true") => {
+    vi.stubEnv("AUTH_ACCESS_MODE", "public-beta");
+    vi.stubEnv("PUBLIC_BETA_SIGNUP_ENABLED", enabled);
+    vi.stubEnv("PUBLIC_BETA_SIGNUP_LIMIT", limit);
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it("does not say signing in starts the trial", async () => {
-    const page = await text();
+  it("offers to sign up and start monitoring while signups are open", async () => {
+    publicBeta();
+    const page = await flat();
 
-    expect(page).not.toContain("無料Trialを始める");
-    expect(page).not.toContain("無料トライアルを始める");
+    expect(page).toContain("Googleで無料登録して監視を始める");
+    expect(page).toContain("Public Beta 受付中(受付上限 10 名)");
+    expect(page).toContain("料金を見る");
+    expect(page).toContain("14日間の無料トライアルは、最初の監視を開始した時点から始まります。登録しただけでは始まりません。");
+  });
+
+  it.each([
+    ["signups are stopped", () => publicBeta("10", "false"), "現在、新規受付は停止しています。登録済みの方はログインできます。"],
+    ["the beta is invitation-only", () => vi.stubEnv("AUTH_ACCESS_MODE", ""), "現在は招待制です。招待されたGoogleアカウントでログインできます。"],
+  ])("does not offer to sign up when %s", async (_name, setUp, said) => {
+    setUp();
+    const page = await flat();
+
+    expect(page).not.toContain("Googleで無料登録して監視を始める");
+    expect(page).toContain("Googleでログイン");
+    expect(page).toContain(said);
+  });
+
+  it("links to the pricing on the same page", async () => {
+    const html = await render();
+
+    expect(html.match(/href="#pricing"/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(html).toContain('id="pricing"');
+  });
+
+  /**
+   * **Where sign-in lands, proved by running the action.** A new member's first
+   * task is starting a watch, so the landing page sends them straight to it.
+   * Other ways in are not this page's to change.
+   */
+  it("sends somebody who signs in from here to Quick Web Monitoring", async () => {
+    mocks.signIn.mockClear();
+
+    const form = findForm(await tree());
+    const action = (form?.props as { action?: () => Promise<void> })?.action;
+
+    await action?.();
+
+    expect(mocks.signIn).toHaveBeenCalledTimes(1);
+    expect(mocks.signIn).toHaveBeenCalledWith("google", { redirectTo: "/dashboard/new" });
   });
 });
 
-/**
- * What the beta section says, read from the same settings `auth.ts` reads.
- *
- * **The cap is the configured total, never places left**: the page does not
- * count admissions, so it could not keep a remaining number true.
- */
+describe("in English", () => {
+  it("says the same things", async () => {
+    vi.stubEnv("AUTH_ACCESS_MODE", "public-beta");
+    vi.stubEnv("PUBLIC_BETA_SIGNUP_ENABLED", "true");
+    vi.stubEnv("PUBLIC_BETA_SIGNUP_LIMIT", "10");
+    const page = await textIn({ lang: "en" });
+    vi.unstubAllEnvs();
+
+    expect(page).toContain("Stop checking the same pages over and over.");
+    expect(page).toContain("Sign up with Google and start monitoring");
+    expect(page).toContain("Paid plans are opening gradually. For now, only some accounts can purchase.");
+    expect(page).toContain("If the condition is already met at the start, the first check sends no notification.");
+    expect(page).toContain("780");
+  });
+
+  it("declares its language, Japanese by default", async () => {
+    expect(await render()).toMatch(/^<div lang="ja"/);
+    expect(renderToStaticMarkup(await Home({ searchParams: Promise.resolve({ lang: "en" }) }))).toMatch(
+      /^<div lang="en"/,
+    );
+  });
+
+  it("offers the language switch, and keeps the language on the legal links", async () => {
+    const ja = await render();
+    const en = renderToStaticMarkup(await Home({ searchParams: Promise.resolve({ lang: "en" }) }));
+
+    expect(ja).toContain('href="/?lang=en"');
+    expect(en).toContain('href="/?lang=ja"');
+    expect(en).toContain('href="/privacy?lang=en"');
+    expect(en).toContain('href="/terms?lang=en"');
+    expect(en).toContain('href="/legal?lang=en"');
+  });
+
+  it("titles the page for what it offers, in either language", async () => {
+    const ja = await generateMetadata({ searchParams: Promise.resolve({}) });
+    const en = await generateMetadata({ searchParams: Promise.resolve({ lang: "en" }) });
+
+    expect(ja.title).toBe("Koqentra — もう、何度も確認しなくていい。");
+    expect(String(ja.description)).toContain("AIが判定");
+    expect(String(ja.description)).not.toContain("Creator");
+    expect(en.title).toBe("Koqentra — Stop checking the same pages over and over.");
+  });
+});
+
 describe("the beta section", () => {
   const publicBeta = (limit = "10", enabled = "true") => {
     vi.stubEnv("AUTH_ACCESS_MODE", "public-beta");
@@ -255,10 +445,6 @@ describe("the beta section", () => {
     expect(page).toContain("Googleアカウントでログインして参加します。");
     expect(page).toContain("最初のWorkerを「有効」にした時点で、14日間の無料トライアルが始まります。");
     expect(page).toContain("登録しただけでは始まりません。");
-    expect(page).toContain("同時に稼働できるWorker 3件");
-    expect(page).toContain("AI処理 30回");
-    expect(page).toContain("手動実行 20回");
-    expect(page).toContain("YouTubeおすすめ探し 14回");
   });
 
   it("says what happens after the trial, as the entitlement code does it", async () => {
@@ -284,53 +470,6 @@ describe("the beta section", () => {
     expect(page).toContain("Closed Betaについて");
     expect(page).toContain("現在は招待制です。");
     expect(page).not.toContain("受付上限は");
-  });
-});
-
-/**
- * **Where sign-in lands, proved by running the action.** Creator is what the
- * product opens on now; the Worker dashboard is still at `/dashboard` and
- * still in the nav.
- */
-describe("signing in", () => {
-  it("sends somebody to the home screen", async () => {
-    mocks.signIn.mockClear();
-
-    const form = findForm(await tree());
-    const action = (form?.props as { action?: () => Promise<void> })?.action;
-
-    expect(typeof action).toBe("function");
-
-    await action?.();
-
-    expect(mocks.signIn).toHaveBeenCalledTimes(1);
-    expect(mocks.signIn).toHaveBeenCalledWith("google", {
-      redirectTo: "/dashboard",
-    });
-  });
-
-  /**
-   * **Not into a feature screen.** The product used to open on Creator and the
-   * workers list used to be `/dashboard`; landing on either meant arriving
-   * mid-task. Home is neither, and this is the assertion that keeps it that way.
-   */
-  it("does not send them into a feature screen", async () => {
-    mocks.signIn.mockClear();
-
-    const form = findForm(await tree());
-    await (form?.props as { action?: () => Promise<void> })?.action?.();
-
-    const calls = JSON.stringify(mocks.signIn.mock.calls);
-
-    expect(calls).not.toContain("/creator");
-    expect(calls).not.toContain("/dashboard/workers");
-    expect(calls).not.toContain("/dashboard/new");
-    expect(calls).not.toContain("/dashboard/billing");
-    expect(calls).not.toContain("/dashboard/settings");
-  });
-
-  it("offers Google as the way in", async () => {
-    expect(await text()).toContain("Googleで無料登録して試す");
   });
 });
 
@@ -437,7 +576,7 @@ describe("who the landing page is for", () => {
   it("shows a visitor with no session the page, as before", async () => {
     mocks.auth.mockResolvedValue(null);
 
-    expect(await text()).toContain("毎日の確認作業を、AIに任せる。");
+    expect(await text()).toContain("もう、何度も確認しなくていい。");
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
@@ -473,7 +612,7 @@ describe("who the landing page is for", () => {
   ])("treats %s as signed out", async (_name, session) => {
     mocks.auth.mockResolvedValue(session);
 
-    expect(await text()).toContain("毎日の確認作業を、AIに任せる。");
+    expect(await text()).toContain("もう、何度も確認しなくていい。");
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
