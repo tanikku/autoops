@@ -24,22 +24,39 @@ export const ja: Record<TranslationKey, string> = {
   /** /dashboard が何を持つ画面かを名前で示す。nav.dashboard は据え置き。 */
   "nav.workers": "ワーカー",
   "nav.plans": "プラン",
+  /** Web 監視以外の作業も並ぶ一覧なので「監視一覧」とは呼ばない。 */
+  "nav.workList": "監視・作業一覧",
   "nav.signOut": "サインアウト",
   "nav.signedIn": "サインイン中",
 
   "dashboard.home.title": "ホーム",
   "dashboard.home.welcome": "おかえりなさい",
   "dashboard.home.subtitle":
-    "Koqentra の作業をここから始めたり、状況を確認できます。",
-  "dashboard.home.openCreator": "Creator を開く",
-  "dashboard.home.createWorker": "Worker を作成",
-  "dashboard.home.overview": "概要",
-  "dashboard.home.activeWorkers": "同時に稼働できるWorker数",
+    "気になるページの変化を、Koqentraに任せましょう。",
+  "dashboard.home.startWatch": "新しい監視を始める",
+  "dashboard.home.viewList": "監視・作業一覧を見る",
+  "dashboard.home.overview": "利用状況",
+  "dashboard.home.activeWorkers": "稼働中の作業数",
   "dashboard.home.aiRuns": "AI処理",
   "dashboard.home.currentUsagePeriod": "現在の利用期間",
   "dashboard.home.currentPlan": "現在のプラン",
   "dashboard.home.noPlan": "プランなし",
-  "dashboard.home.recentActivity": "最近の動き",
+  "dashboard.home.viewPlans": "プランを確認する",
+  "dashboard.home.useCases.heading": "何を監視しますか？",
+  "dashboard.home.useCases.hotel.title": "ホテルの空室",
+  "dashboard.home.useCases.hotel.description": "希望日の空室を確認",
+  "dashboard.home.useCases.restock.title": "商品の再入荷",
+  "dashboard.home.useCases.restock.description": "欲しい商品の在庫を確認",
+  "dashboard.home.useCases.price.title": "価格変動",
+  "dashboard.home.useCases.price.description": "気になる商品の価格を確認",
+  "dashboard.home.useCases.careers.title": "求人・募集",
+  "dashboard.home.useCases.careers.description": "新しい募集情報を確認",
+  "dashboard.home.useCases.municipal.title": "補助金・自治体情報",
+  "dashboard.home.useCases.municipal.description": "新しいお知らせを確認",
+  "dashboard.home.useCases.other.title": "その他のWebページ",
+  "dashboard.home.useCases.other.description": "指定した条件に関係する変化を確認",
+  "dashboard.home.recentActivity": "最近の実行結果",
+  "dashboard.home.runDetails": "詳細",
   "dashboard.home.noRuns": "まだ実行履歴はありません。",
   "dashboard.home.emailSelectionNeeded":
     "Liteではメール通知に使うWorkerを1つ選んでください。いまはどのWorkerも選ばれていないため、メールは送られていません。使いたいWorkerの編集画面でメール通知をオンにして保存すると選ばれます。",
@@ -790,6 +807,10 @@ export const ja: Record<TranslationKey, string> = {
     "「{field}」が長すぎます。{limit} 文字以内にしてください。",
 
   /** 問い合わせ先が未設定の deployment では、この節ごと表示されない。 */
+  "settings.otherFeatures.title": "その他の機能",
+  "settings.otherFeatures.description":
+    "これまでの機能もここから引き続き利用できます。",
+  "settings.otherFeatures.openCreator": "Creatorを開く",
   "settings.support.title": "サポート",
   "settings.support.description":
     "Koqentra は Closed Beta です。思ったとおりに動かないとき、そもそも動いているのか分からないときは、お気軽にご連絡ください。ベータはそのためのものです。",

@@ -1,5 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import {
+  BedDouble,
+  Briefcase,
+  Globe,
+  Landmark,
+  PackageCheck,
+  Tag,
+} from "lucide-react";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { RunHistoryList } from "@/components/run-history-list";
 import { Button } from "@/components/ui/button";
@@ -19,16 +27,15 @@ import { getUserLanguage, getUserTimezone } from "@/lib/users";
 /**
  * Where signing in lands, and what it is for.
  *
- * **It exists because every other screen is a place to do one thing.** Creator
- * writes, Workers runs, Plans sells, Settings configures — and sign-in used to
- * drop somebody straight into the first of those, which made the product open
- * mid-task. This page answers "what is going on and what would I like to do
- * next", and nothing else.
+ * **It exists because every other screen is a place to do one thing.** The list
+ * runs, Plans sells, Settings configures. This page answers "what is going on and
+ * what would I like to watch next", and nothing else — and it leads with web
+ * monitoring, the same promise the landing page makes.
  *
  * **Nothing here is a feature screen.** No worker is listed, edited, paused or
- * deleted; no plan is bought; no analysis is started. Three numbers, two links
- * and the last few runs — every one of which is a reading, and each of which has
- * a screen of its own to go to.
+ * deleted; no plan is bought; nothing is created. Two buttons, three numbers,
+ * six ways into the creation screen and the last few runs — every one of which
+ * is a reading or a link, and each of which has a screen of its own to go to.
  *
  * **Read-only, and structurally so.** `requireUserId` authenticates without
  * provisioning, and the helpers below are the same ones their own screens use:
@@ -62,6 +69,25 @@ export const dynamic = "force-dynamic";
 
 /** Three: enough to show something moved, few enough not to be a list. */
 const RECENT_RUNS_ON_HOME = 3;
+
+/**
+ * Where every use-case card goes: Quick Web Monitoring and the purpose choices.
+ *
+ * **One destination, on purpose.** There is no dedicated route for hotel or
+ * restock (they are choices inside this screen), and opening one directly would
+ * need a new URL parameter, which this screen does not read.
+ */
+const USE_CASE_HREF = "/dashboard/new";
+
+/** The six things the home page suggests watching, in the order shown. */
+const USE_CASES = [
+  { id: "hotel", icon: BedDouble },
+  { id: "restock", icon: PackageCheck },
+  { id: "price", icon: Tag },
+  { id: "careers", icon: Briefcase },
+  { id: "municipal", icon: Landmark },
+  { id: "other", icon: Globe },
+] as const;
 
 /**
  * What to call the plan this account is on.
@@ -110,10 +136,12 @@ function SummaryCard({
   label,
   value,
   caption,
+  link,
 }: {
   readonly label: string;
   readonly value: string;
   readonly caption?: string;
+  readonly link?: { readonly href: string; readonly label: string };
 }) {
   return (
     <Card>
@@ -122,6 +150,14 @@ function SummaryCard({
         <p className="mt-1 text-2xl font-semibold tracking-tight">{value}</p>
         {caption === undefined ? null : (
           <p className="mt-1 text-xs text-muted-foreground">{caption}</p>
+        )}
+        {link === undefined ? null : (
+          <Link
+            href={link.href}
+            className="mt-2 inline-block text-sm underline underline-offset-4"
+          >
+            {link.label}
+          </Link>
         )}
       </CardContent>
     </Card>
@@ -180,23 +216,25 @@ export default async function DashboardHomePage() {
           {t(language, "dashboard.home.subtitle")}
         </p>
 
-        {/* **Two, and they are the two things somebody arrives wanting.** Every
-            other destination is a click away in the bar above. */}
+        {/* **Starting a watch is the primary action, for new and returning
+            accounts alike** — the same promise the landing page makes. The
+            second button is the list of what is already running. Creator is no
+            longer offered here; it is reached from Settings. */}
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
           <Button
             className="w-full sm:w-auto"
             nativeButton={false}
-            render={<Link href="/creator" />}
+            render={<Link href="/dashboard/new" />}
           >
-            {t(language, "dashboard.home.openCreator")}
+            {t(language, "dashboard.home.startWatch")}
           </Button>
           <Button
             variant="outline"
             className="w-full sm:w-auto"
             nativeButton={false}
-            render={<Link href="/dashboard/new" />}
+            render={<Link href="/dashboard/workers" />}
           >
-            {t(language, "dashboard.home.createWorker")}
+            {t(language, "dashboard.home.viewList")}
           </Button>
         </div>
 
@@ -207,7 +245,7 @@ export default async function DashboardHomePage() {
           >
             {t(language, "dashboard.home.emailSelectionNeeded")}{" "}
             <Link href="/dashboard/workers" className="underline underline-offset-4">
-              {t(language, "nav.workers")}
+              {t(language, "nav.workList")}
             </Link>
           </p>
         ) : null}
@@ -234,14 +272,56 @@ export default async function DashboardHomePage() {
             <SummaryCard
               label={t(language, "dashboard.home.currentPlan")}
               value={currentPlanLabel(pricing.current, language)}
+              link={{ href: "/dashboard/billing", label: t(language, "dashboard.home.viewPlans") }}
             />
           </div>
         </section>
 
+        {/* **Ways in, never actions.** Each card opens the creation screen and
+            nothing else: no worker is created, saved or activated by a click
+            here, and no condition is carried across — there is no existing
+            safe way to pre-fill one from a link, and this phase adds none. The
+            creation screen offers the matching purpose (hotel, restock, price,
+            jobs, municipal, any page) as its own first choice. */}
         <section className="mt-10">
           <h2 className="text-lg font-medium tracking-tight">
-            {t(language, "dashboard.home.recentActivity")}
+            {t(language, "dashboard.home.useCases.heading")}
           </h2>
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {USE_CASES.map(({ id, icon: Icon }) => (
+              <li key={id}>
+                <Link
+                  href={USE_CASE_HREF}
+                  data-use-case={id}
+                  className="flex h-full items-start gap-3 rounded-xl border border-border p-4 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0">
+                    <span className="block font-medium">
+                      {t(language, `dashboard.home.useCases.${id}.title`)}
+                    </span>
+                    <span className="mt-0.5 block text-sm text-muted-foreground">
+                      {t(language, `dashboard.home.useCases.${id}.description`)}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="mt-10">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="text-lg font-medium tracking-tight">
+              {t(language, "dashboard.home.recentActivity")}
+            </h2>
+            <Link
+              href="/dashboard/workers"
+              className="shrink-0 text-sm underline underline-offset-4"
+            >
+              {t(language, "nav.workList")}
+            </Link>
+          </div>
           {/* **The Workers screen's own list, with three rows in it.** A second
               way of drawing a run would be a second thing to keep true about
               statuses, stuck runs and which sentences in an output are ours. The
@@ -257,6 +337,7 @@ export default async function DashboardHomePage() {
               timezone={timezone}
               language={language}
               now={now}
+              compact
             />
           )}
         </section>

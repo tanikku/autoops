@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { CreatorPreferencesForm } from "@/components/creator-preferences-form";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { LanguageForm } from "@/components/language-form";
@@ -99,6 +100,24 @@ export default async function SettingsPage() {
           </p>
 
           <CreatorPreferencesForm profile={creatorProfile} language={language} />
+        </section>
+
+        {/* **Where Creator is reached from now.** It left the bar and the home
+            page when web monitoring became the product's focus; its route,
+            access and data are unchanged, and this link is plain navigation. */}
+        <section className="mt-12 border-t border-border pt-8">
+          <h2 className="text-lg font-medium tracking-tight">
+            {t(language, "settings.otherFeatures.title")}
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
+            {t(language, "settings.otherFeatures.description")}
+          </p>
+          <Link
+            href="/creator"
+            className="mt-4 inline-block text-sm underline underline-offset-4"
+          >
+            {t(language, "settings.otherFeatures.openCreator")}
+          </Link>
         </section>
 
         {/* **The one page behind sign-in that is about the account rather than

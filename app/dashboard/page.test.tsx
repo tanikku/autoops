@@ -226,26 +226,63 @@ describe("what the home screen is not", () => {
   });
 });
 
-describe("the two things it offers to do", () => {
-  it("opens Creator", async () => {
-    const html = await render();
+/** The first anchor in the page with this exact text, or null. */
+function anchorFor(html: string, text: string): string | null {
+  for (const match of html.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)) {
+    if (match[1].replace(/<[^>]*>/g, "") === text) {
+      return match[0];
+    }
+  }
+  return null;
+}
 
-    expect(html).toContain('href="/creator"');
-    expect(html).toContain(t("en", "dashboard.home.openCreator"));
+/**
+ * **Web monitoring leads, as it does on the landing page** (Phase 4-A-4). The
+ * primary button starts a watch; the second opens the list; Creator is not
+ * offered here — it is reached from Settings.
+ */
+describe("what it offers to do", () => {
+  it("starts a new watch on the creation screen, as the primary button", async () => {
+    const html = await render();
+    const start = anchorFor(html, t("en", "dashboard.home.startWatch"));
+
+    expect(start).toContain('href="/dashboard/new"');
+    // The primary variant carries no outline class; the second button does.
+    expect(start).not.toContain("border-border");
   });
 
-  it("creates a Worker through the existing route", async () => {
+  it("opens the list of monitors and tasks as the second button", async () => {
     const html = await render();
+    const list = anchorFor(html, t("en", "dashboard.home.viewList"));
 
-    expect(html).toContain('href="/dashboard/new"');
-    expect(html).toContain(t("en", "dashboard.home.createWorker"));
+    expect(list).toContain('href="/dashboard/workers"');
+    expect(html.indexOf(t("en", "dashboard.home.startWatch"))).toBeLessThan(
+      html.indexOf(t("en", "dashboard.home.viewList")),
+    );
   });
 
-  it("offers nothing else", async () => {
-    const html = await render();
-    const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  it("offers no Creator", async () => {
+    for (const language of ["en", "ja"] as const) {
+      mocks.getUserLanguage.mockResolvedValue(language);
+      const html = await render();
 
-    expect(hrefs).toEqual(["/creator", "/dashboard/new"]);
+      expect(html).not.toContain('href="/creator');
+      expect(html).not.toMatch(/Creator/);
+      expect(html).not.toContain(t(language, "nav.creator"));
+    }
+  });
+
+  it("goes only to screens that exist already", async () => {
+    mocks.listRecentRuns.mockResolvedValue([run({ id: "run-9" })]);
+    const html = await render();
+    const hrefs = new Set([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]));
+
+    expect([...hrefs].sort()).toEqual([
+      "/dashboard/billing",
+      "/dashboard/new",
+      "/dashboard/runs/run-9",
+      "/dashboard/workers",
+    ]);
   });
 
   it("says both in Japanese", async () => {
@@ -253,20 +290,99 @@ describe("the two things it offers to do", () => {
 
     const html = await render();
 
-    expect(html).toContain(t("ja", "dashboard.home.openCreator"));
-    expect(html).toContain(t("ja", "dashboard.home.createWorker"));
+    expect(html).toContain("新しい監視を始める");
+    expect(html).toContain("監視・作業一覧を見る");
+    expect(html).toContain("気になるページの変化を、Koqentraに任せましょう。");
   });
 
-  /** The Plans page's names, not a third set of words for the same counters. */
-  it("names the counters as Plans does", async () => {
+  /**
+   * **"Active tasks", not "active monitors".** The count includes every active
+   * worker, web monitoring or not, so the label does not call them monitors;
+   * and AI processing keeps its own name, apart from page checks.
+   */
+  it("names the counters without calling every worker a monitor", async () => {
     mocks.getUserLanguage.mockResolvedValue("ja");
 
     const html = await render();
 
-    expect(html).toContain("同時に稼働できるWorker数");
+    expect(html).toContain("稼働中の作業数");
     expect(html).toContain("AI処理");
-    expect(html).not.toContain("Active Workers");
-    expect(html).not.toContain("AI 実行");
+    expect(html).not.toContain("稼働中の監視");
+    expect(html).not.toContain("ページ確認");
+  });
+});
+
+describe("the plan card", () => {
+  it("links to the plans page", async () => {
+    const html = await render();
+
+    expect(anchorFor(html, t("en", "dashboard.home.viewPlans"))).toContain(
+      'href="/dashboard/billing"',
+    );
+  });
+
+  it.each([
+    ["an entitled Lite plan", current(), "Lite"],
+    ["an ended subscription", current({ entitled: false }), t("en", "dashboard.home.noPlan")],
+  ])("still names %s as before", async (_name, plan, label) => {
+    mocks.readPricingView.mockResolvedValue({ current: plan, activeWorkers: 1, plans: [] });
+
+    const html = await render();
+
+    expect(html).toContain(label);
+    expect(html).toContain('href="/dashboard/billing"');
+  });
+});
+
+/**
+ * Six ways into the creation screen. **Links, never actions**: nothing here is
+ * a form, and every card goes to a route that exists.
+ */
+describe("what to watch", () => {
+  const ids = ["hotel", "restock", "price", "careers", "municipal", "other"] as const;
+
+  it.each(["en", "ja"] as const)("shows the six use cases in order in %s", async (language) => {
+    mocks.getUserLanguage.mockResolvedValue(language);
+    const html = await render();
+
+    expect(html).toContain(t(language, "dashboard.home.useCases.heading"));
+    let last = -1;
+    for (const id of ids) {
+      const title = t(language, `dashboard.home.useCases.${id}.title`);
+      const at = html.indexOf(title);
+      expect(at, id).toBeGreaterThan(last);
+      expect(html).toContain(t(language, `dashboard.home.useCases.${id}.description`));
+      last = at;
+    }
+  });
+
+  it("sends every card to the creation screen, which exists", async () => {
+    const { existsSync } = await import("node:fs");
+    const html = await render();
+    const cards = [...html.matchAll(/<a\b[^>]*data-use-case="([a-z]+)"[^>]*>/g)];
+
+    expect(cards.map((m) => m[1])).toEqual([...ids]);
+    for (const [anchor] of cards) {
+      expect(anchor).toContain('href="/dashboard/new"');
+    }
+    expect(existsSync("app/dashboard/new/page.tsx")).toBe(true);
+  });
+
+  it("uses the PO's words in Japanese", async () => {
+    mocks.getUserLanguage.mockResolvedValue("ja");
+    const html = await render();
+
+    for (const text of [
+      "何を監視しますか？",
+      "ホテルの空室", "希望日の空室を確認",
+      "商品の再入荷", "欲しい商品の在庫を確認",
+      "価格変動", "気になる商品の価格を確認",
+      "求人・募集", "新しい募集情報を確認",
+      "補助金・自治体情報", "新しいお知らせを確認",
+      "その他のWebページ", "指定した条件に関係する変化を確認",
+    ]) {
+      expect(html).toContain(text);
+    }
   });
 });
 
@@ -601,6 +717,72 @@ describe("the last few runs", () => {
 
     expect(html.match(/href="\/dashboard\/runs\//g) ?? []).toHaveLength(3);
   });
+
+  /**
+   * **A preview, not the result.** A long output is cut to one short line; the
+   * whole of it stays on the run's own page.
+   */
+  it("shows a long output only as a short preview", async () => {
+    const long = "変化あり。".repeat(200);
+    mocks.listRecentRuns.mockResolvedValue([
+      run({ id: "run-1", status: "completed", output: long }),
+    ]);
+
+    const html = await render();
+
+    expect(html).not.toContain(long);
+    expect(html).toContain("data-run-preview");
+    expect(html).toContain("line-clamp-1");
+    expect(html).toContain("変化あり。".repeat(16) + "…");
+    expect(html).toContain('href="/dashboard/runs/run-1"');
+    expect(html).toContain(t("en", "dashboard.home.runDetails"));
+  });
+
+  it("keeps a long worker name on one truncated line", async () => {
+    const name = "とても長い作業名".repeat(30);
+    mocks.listRecentRuns.mockResolvedValue([run({ routineName: name })]);
+
+    const html = await render();
+
+    expect(html).toContain(name);
+    expect(html).toMatch(/<p class="truncate font-medium">/);
+  });
+
+  it("keeps a failed run's status", async () => {
+    mocks.listRecentRuns.mockResolvedValue([
+      run({ id: "run-f", status: "failed", output: "" }),
+    ]);
+
+    const html = await render();
+
+    expect(html).toContain(t("en", "common.runStatus.failed"));
+    expect(html).toContain('href="/dashboard/runs/run-f"');
+  });
+
+  it("keeps the long-running warning", async () => {
+    mocks.listRecentRuns.mockResolvedValue([
+      run({ id: "run-s", status: "running", startedAt: new Date(Date.now() - 3_600_000) }),
+    ]);
+
+    const html = await render();
+
+    expect(html).toContain(t("en", "health.stuck"));
+  });
+
+  it("keeps the time in the account's zone", async () => {
+    mocks.listRecentRuns.mockResolvedValue([run()]);
+
+    // 06:00 UTC is 15:00 in Tokyo.
+    expect(await render()).toContain("15:00:00");
+  });
+
+  it("links from its heading to the whole list", async () => {
+    const html = await render();
+
+    expect(anchorFor(html, t("en", "nav.workList"))).toContain(
+      'href="/dashboard/workers"',
+    );
+  });
 });
 
 /**
@@ -642,11 +824,14 @@ describe("an account that has done nothing yet", () => {
     expect(html).toContain("0 / 30");
   });
 
-  it("leads with the two things there are to do", async () => {
+  it("leads with starting a watch", async () => {
     const html = await render();
 
-    expect(html).toContain('href="/creator"');
-    expect(html).toContain('href="/dashboard/new"');
+    expect(anchorFor(html, t("en", "dashboard.home.startWatch"))).toContain(
+      'href="/dashboard/new"',
+    );
+    expect(html).not.toContain('href="/creator');
+    expect(html).toContain(t("en", "dashboard.home.useCases.heading"));
   });
 });
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatDateTimeWithSeconds } from "@/lib/datetime";
@@ -24,11 +24,28 @@ const statusVariants: Record<
   failed: "destructive",
 };
 
+/**
+ * How much of an output a compact row may show.
+ *
+ * **A preview, not the result.** Home lists a few runs to say what happened; the
+ * whole output is one click away on the run's own page, which is unchanged. Cut
+ * by code point so a surrogate pair is never split.
+ */
+export const COMPACT_PREVIEW_CHARS = 80;
+
+function previewOf(text: string): string {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  return chars.length <= COMPACT_PREVIEW_CHARS
+    ? chars.join("")
+    : `${chars.slice(0, COMPACT_PREVIEW_CHARS).join("")}…`;
+}
+
 export function RunHistoryList({
   runs,
   timezone,
   language,
   now,
+  compact = false,
 }: {
   runs: RecentRun[];
   timezone: string;
@@ -45,6 +62,14 @@ export function RunHistoryList({
    * the boundary can be tested at all.
    */
   now: Date;
+  /**
+   * Home's shape: the output shortened to one line, and a visible "Details".
+   *
+   * **Only the output is shortened.** Name, time, status and the long-running
+   * warning are the same as the full list's, so a failed or stuck run reads the
+   * same on both screens.
+   */
+  compact?: boolean;
 }) {
   if (runs.length === 0) {
     return (
@@ -73,10 +98,20 @@ export function RunHistoryList({
                     happens to be stored — it reads in the account's language.
                     Everything else here is what a model wrote, and is shown
                     exactly as it was produced. */}
-                {run.output
+                {run.output && !compact
                   ? ` — ${formatRunOutputForDisplay(run.output, run.routineKind, language)}`
                   : null}
               </p>
+              {run.output && compact ? (
+                <p
+                  data-run-preview
+                  className="mt-0.5 line-clamp-1 text-xs break-all text-muted-foreground"
+                >
+                  {previewOf(
+                    formatRunOutputForDisplay(run.output, run.routineKind, language),
+                  )}
+                </p>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {/* **The badge still says `running`, because the row still is.**
@@ -92,6 +127,12 @@ export function RunHistoryList({
               <Badge variant={statusVariants[run.status]}>
                 {t(language, statusKeys[run.status])}
               </Badge>
+              {compact ? (
+                <span className="flex items-center text-xs text-muted-foreground">
+                  {t(language, "dashboard.home.runDetails")}
+                  <ChevronRight className="size-3.5" aria-hidden />
+                </span>
+              ) : null}
             </div>
           </Link>
         ))}

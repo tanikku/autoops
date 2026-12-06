@@ -42,25 +42,23 @@ beforeEach(() => {
     user: { id: "user-1", email: "someone@example.com", name: "Someone" },
   });
   mocks.getUserLanguage.mockReset().mockResolvedValue("en");
-  mocks.usePathname.mockReset().mockReturnValue("/creator");
+  mocks.usePathname.mockReset().mockReturnValue("/dashboard/workers");
 });
 
 describe("where it can go", () => {
   /**
-   * **The order is the whole of the hierarchy.** No link is styled as primary
-   * and none is marked as current, so which one comes first is what says what
-   * Koqentra is about — and it is the screen sign-in now opens on.
+   * **The order is the whole of the hierarchy.** No link is styled as primary,
+   * so which one comes first is what says what Koqentra is about: the list of
+   * monitors and tasks, then Plans, then Settings.
    */
-  it("offers Creator, Workers, Plans and settings, in that order", async () => {
+  it("offers the list, Plans and settings, in that order", async () => {
     const html = await render();
 
-    const creator = html.indexOf('href="/creator"');
     const workers = html.indexOf('href="/dashboard/workers"');
     const plans = html.indexOf('href="/dashboard/billing"');
     const settings = html.indexOf('href="/dashboard/settings"');
 
-    expect(creator).toBeGreaterThan(-1);
-    expect(workers).toBeGreaterThan(creator);
+    expect(workers).toBeGreaterThan(-1);
     expect(plans).toBeGreaterThan(workers);
     expect(settings).toBeGreaterThan(plans);
   });
@@ -72,7 +70,6 @@ describe("where it can go", () => {
   it("leaves every destination where it was", async () => {
     const html = await render();
 
-    expect(html).toContain('href="/creator"');
     expect(html).toContain('href="/dashboard/workers"');
     expect(html).toContain('href="/dashboard/settings"');
   });
@@ -110,23 +107,26 @@ describe("where it can go", () => {
     expect(await render()).toContain(t(language, "nav.plans"));
   });
 
-  it("names Creator in the account's language", async () => {
-    expect(await render()).toContain(t("en", "nav.creator"));
+  /**
+   * **Creator left the bar** (Phase 4-A-4). It is reached from Settings; its
+   * route is unchanged and tested where it lives.
+   */
+  it.each(["en", "ja"] as const)("does not offer Creator in %s", async (language) => {
+    mocks.getUserLanguage.mockResolvedValue(language);
+    const html = await render();
 
-    mocks.getUserLanguage.mockResolvedValue("ja");
-    expect(await render()).toContain(t("ja", "nav.creator"));
+    expect(html).not.toContain('href="/creator"');
+    expect(html).not.toContain(t(language, "nav.creator"));
   });
 
   /**
-   * **Named for what it holds, not for the route it sits on.** A bar reading
-   * "Dashboard" promises the whole product, and that stopped being true when
-   * Creator became the first screen — so the label says Workers while the
-   * address stays `/dashboard`.
+   * **"Monitors & tasks", not "Monitors".** The list also holds workers that are
+   * not web monitoring, so the label names both.
    */
-  it.each(["en", "ja"] as const)("names Workers in %s", async (language) => {
+  it.each(["en", "ja"] as const)("names the list in %s", async (language) => {
     mocks.getUserLanguage.mockResolvedValue(language);
 
-    expect(await render()).toContain(t(language, "nav.workers"));
+    expect(await render()).toContain(t(language, "nav.workList"));
   });
 
   it("no longer calls that link the dashboard", async () => {
@@ -136,7 +136,7 @@ describe("where it can go", () => {
   });
 });
 
-describe("what a fourth link must not cost", () => {
+describe("what the links must not cost", () => {
   it("keeps sign out", async () => {
     expect(await render()).toContain(t("en", "nav.signOut"));
   });
@@ -170,14 +170,13 @@ describe("what a fourth link must not cost", () => {
  * happens on this side and the resolved words are what cross.
  */
 describe("where the words are looked up", () => {
-  it.each(["en", "ja"] as const)("names all four links in %s", async (language) => {
+  it.each(["en", "ja"] as const)("names all three links in %s", async (language) => {
     mocks.getUserLanguage.mockResolvedValue(language);
 
     const html = await render();
 
     for (const key of [
-      "nav.creator",
-      "nav.workers",
+      "nav.workList",
       "nav.plans",
       "nav.settings",
     ] as const) {
@@ -192,8 +191,7 @@ describe("where the words are looked up", () => {
   it("hands over words, not keys", async () => {
     const html = await render();
 
-    expect(html).not.toContain("nav.creator");
-    expect(html).not.toContain("nav.workers");
+    expect(html).not.toContain("nav.workList");
     expect(html).not.toContain("nav.plans");
     expect(html).not.toContain("nav.settings");
   });
@@ -213,7 +211,7 @@ describe("which page it claims to be on", () => {
    * are.
    */
   it("marks the section the reader is standing on", async () => {
-    mocks.usePathname.mockReturnValue("/creator");
+    mocks.usePathname.mockReturnValue("/dashboard/workers");
 
     expect(await render()).toContain('aria-current="page"');
   });
@@ -227,7 +225,6 @@ describe("which page it claims to be on", () => {
   /** Never two at once, whichever section is current. */
   it("claims at most one", async () => {
     for (const pathname of [
-      "/creator",
       "/dashboard/workers",
       "/dashboard/billing",
       "/dashboard/settings",
