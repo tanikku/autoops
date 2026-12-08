@@ -1476,3 +1476,152 @@ describe("the line that says what the cleanup came to", () => {
     expect(outcomeLogs).toEqual([]);
   });
 });
+
+/**
+ * Stripe's `cancel_at` form of a scheduled cancellation, from the provider's
+ * object through to the state the plan screen reads.
+ *
+ * **The shape is the one production recorded on 2026-12-07** (API version
+ * 2026-08-26.dahlia): status active, `cancel_at_period_end` false, `cancel_at`
+ * equal to the current period's end. Before the fix it reconciled as
+ * `already-converged` and the account stayed `active`.
+ */
+describe("a cancellation Stripe records in cancel_at", () => {
+  const STRIPE_SUB = "sub_live_1";
+  const START = Math.floor(P1.start.getTime() / 1000);
+  const END = Math.floor(P1.end.getTime() / 1000);
+  const PRICES = { lite: "price_lite", standard: "price_standard", pro: "price_pro" };
+
+  function stripeSubscription(overrides: Record<string, unknown> = {}) {
+    return {
+      id: STRIPE_SUB,
+      object: "subscription",
+      customer: "cus_live_1",
+      status: "active",
+      livemode: true,
+      cancel_at_period_end: false,
+      cancel_at: END,
+      metadata: { koqentra_user_id: USER },
+      items: {
+        object: "list",
+        has_more: false,
+        url: "/v1/subscription_items",
+        data: [
+          {
+            id: "si_1",
+            object: "subscription_item",
+            quantity: 1,
+            current_period_start: START,
+            current_period_end: END,
+            price: { id: PRICES.lite, object: "price" },
+          },
+        ],
+      },
+      ...overrides,
+    };
+  }
+
+  const LITE = stored({
+    plan: "lite",
+    source: "stripe",
+    providerCustomerId: "cus_live_1",
+    providerSubscriptionId: STRIPE_SUB,
+  });
+
+  async function reconcileStripe(overrides: Record<string, unknown> = {}) {
+    const { translateStripeSubscription } = await import("@/lib/billing/providers/stripe");
+    const outcome = translateStripeSubscription(
+      stripeSubscription(overrides) as never,
+      { prices: PRICES, expectedLivemode: true },
+      OBSERVED,
+    );
+
+    if (outcome.kind !== "observed") {
+      throw new Error(`not observed: ${JSON.stringify(outcome)}`);
+    }
+
+    return reconcileProviderSubscription(outcome.observation.snapshot, RUN);
+  }
+
+  function entitlementOf(state: string, at: Date) {
+    return computeEntitlement(
+      {
+        ...LITE,
+        state,
+        trialStartedAt: null,
+        trialEndsAt: null,
+        trialConsumedAt: null,
+        notificationWorkerId: null,
+      } as Parameters<typeof computeEntitlement>[0],
+      at,
+    );
+  }
+
+  it("moves an active subscription to canceled_active", async () => {
+    subscriptionFindUnique.mockResolvedValue(LITE);
+
+    const result = await reconcileStripe();
+
+    expect(result).toEqual({ outcome: "applied", kinds: ["subscription.canceled"] });
+    expect(updateWith("state")).toEqual({ state: "canceled_active" });
+  });
+
+  /** The state the plan screen maps to its "cancelled, usable until the period ends" line. */
+  it("lands on the state the plan screen reads as a cancellation", () => {
+    expect(entitlementOf("canceled_active", OBSERVED)).toMatchObject({
+      state: "canceled_active",
+      entitled: true,
+    });
+  });
+
+  it("keeps the entitlement until the period ends, and not after", () => {
+    expect(entitlementOf("canceled_active", new Date(P1.end.getTime() - 1)).entitled).toBe(true);
+    expect(entitlementOf("canceled_active", P1.end).entitled).toBe(false);
+    expect(entitlementOf("canceled_active", P2.end).entitled).toBe(false);
+  });
+
+  it("writes only the state: no period, no counters, no renewal", async () => {
+    subscriptionFindUnique.mockResolvedValue(LITE);
+
+    await reconcileStripe();
+
+    for (const call of subscriptionUpdate.mock.calls) {
+      expect(Object.keys(call[0].data).sort()).toEqual(
+        Object.keys(call[0].data).includes("state") ? ["state"] : ["providerSyncedAt"],
+      );
+    }
+    expect(subscriptionCreate).not.toHaveBeenCalled();
+    expect(periodCreate).not.toHaveBeenCalled();
+    expect(counterUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("converges when the same cancellation is read again", async () => {
+    subscriptionFindUnique.mockResolvedValue({ ...LITE, state: "canceled_active" });
+
+    const result = await reconcileStripe();
+
+    expect(result).toEqual({ outcome: "already-converged" });
+    expect(updateWith("state")).toBeUndefined();
+    expect(billingCreate).not.toHaveBeenCalled();
+  });
+
+  it("returns to active when the cancellation is withdrawn, touching nothing else", async () => {
+    subscriptionFindUnique.mockResolvedValue({ ...LITE, state: "canceled_active" });
+
+    const result = await reconcileStripe({ cancel_at: null, canceled_at: null });
+
+    expect(result).toEqual({ outcome: "applied", kinds: ["subscription.reactivated"] });
+    expect(updateWith("state")).toEqual({ state: "active" });
+    expect(periodCreate).not.toHaveBeenCalled();
+    expect(counterUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("leaves a subscription that renews past cancel_at active", async () => {
+    subscriptionFindUnique.mockResolvedValue(LITE);
+
+    const result = await reconcileStripe({ cancel_at: END + 86_400 });
+
+    expect(result).toEqual({ outcome: "already-converged" });
+    expect(updateWith("state")).toBeUndefined();
+  });
+});

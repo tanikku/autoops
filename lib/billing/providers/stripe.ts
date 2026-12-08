@@ -159,7 +159,7 @@ export function translateStripeSubscription(
       userId,
       plan,
       entitlement: state.entitlement,
-      cancelAtPeriodEnd: subscription.cancel_at_period_end === true,
+      cancelAtPeriodEnd: cancelsWhenPeriodEnds(subscription, item),
       periodStart: period.start,
       periodEnd: period.end,
       observedAt,
@@ -167,6 +167,35 @@ export function translateStripeSubscription(
   };
 
   return { kind: "observed", observation };
+}
+
+/**
+ * Whether the subscription is set to end when its current period does.
+ *
+ * **Stripe records that two ways.** `cancel_at_period_end: true` is one; the
+ * other is `cancel_at` holding the period's own end with the flag left `false`
+ * — which is what the Customer Portal wrote in production on 2026-12-07, API
+ * version `2026-08-26.dahlia`. Reading only the flag left that cancellation
+ * recorded as an ordinary renewal.
+ *
+ * **Only the period's end, to the second.** A `cancel_at` past it means the
+ * subscription renews first, so this period does not end it. One before it
+ * would read as "usable until the period ends" and grant time nobody paid for,
+ * so it is not taken; Stripe documents that it shortens the period to that
+ * instant, after which it is the period's end and matches.
+ */
+function cancelsWhenPeriodEnds(
+  subscription: Stripe.Subscription,
+  item: Stripe.SubscriptionItem,
+): boolean {
+  if (subscription.cancel_at_period_end === true) {
+    return true;
+  }
+
+  return (
+    typeof subscription.cancel_at === "number" &&
+    subscription.cancel_at === item.current_period_end
+  );
 }
 
 /** The customer's id, however the field came back. */
