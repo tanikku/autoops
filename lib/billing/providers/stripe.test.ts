@@ -415,14 +415,81 @@ describe("a cancellation the provider has scheduled", () => {
     );
   });
 
-  it.each(["cancel_at", "canceled_at"])(
-    "does not infer a cancellation from %s",
-    (field) => {
-      const snapshot = snapshotOf(translate({ [field]: PERIOD_END }));
+  it("does not infer a cancellation from canceled_at", () => {
+    const snapshot = snapshotOf(translate({ canceled_at: PERIOD_END }));
 
-      expect(snapshot.cancelAtPeriodEnd).toBe(false);
-    },
-  );
+    expect(snapshot.cancelAtPeriodEnd).toBe(false);
+  });
+
+  /**
+   * **The shape the Customer Portal wrote in production** (2026-12-07, API
+   * version 2026-08-26.dahlia): the flag left false, the end in `cancel_at`.
+   */
+  it("reads a cancel_at that is the period's end as a scheduled cancellation", () => {
+    const snapshot = snapshotOf(
+      translate({ cancel_at_period_end: false, cancel_at: PERIOD_END, canceled_at: PERIOD_START }),
+    );
+
+    expect(snapshot.cancelAtPeriodEnd).toBe(true);
+    expect(snapshot.entitlement).toBe("entitled");
+    expect(snapshot.periodEnd).toEqual(new Date(PERIOD_END * 1000));
+  });
+
+  it("keeps the flag's answer when both say so", () => {
+    expect(
+      snapshotOf(translate({ cancel_at_period_end: true, cancel_at: PERIOD_END }))
+        .cancelAtPeriodEnd,
+    ).toBe(true);
+  });
+
+  it("reads no cancellation when neither is set", () => {
+    expect(
+      snapshotOf(translate({ cancel_at_period_end: false, cancel_at: null })).cancelAtPeriodEnd,
+    ).toBe(false);
+  });
+
+  /**
+   * **Before the period's end it is not "usable until the period ends"** —
+   * that would grant time nobody paid for. The subscription ends when the
+   * provider ends it.
+   */
+  it("does not read a cancel_at before the period's end as one", () => {
+    expect(snapshotOf(translate({ cancel_at: PERIOD_END - 1 })).cancelAtPeriodEnd).toBe(false);
+  });
+
+  /** Stripe documents that it shortens the period to a mid-period cancel_at. */
+  it("reads it once the provider has shortened the period to it", () => {
+    const shortened = PERIOD_END - 86_400;
+    const snapshot = snapshotOf(
+      translate({
+        cancel_at: shortened,
+        items: {
+          object: "list",
+          has_more: false,
+          url: "/v1/subscription_items",
+          data: [item({ current_period_end: shortened })],
+        },
+      }),
+    );
+
+    expect(snapshot.cancelAtPeriodEnd).toBe(true);
+    expect(snapshot.periodEnd).toEqual(new Date(shortened * 1000));
+  });
+
+  /** Past the period's end, the subscription renews before it ends. */
+  it("does not read a cancel_at after the period's end as one", () => {
+    expect(snapshotOf(translate({ cancel_at: PERIOD_END + 1 })).cancelAtPeriodEnd).toBe(false);
+  });
+
+  it.each([
+    ["canceled", "ended"],
+    ["unpaid", "ended"],
+    ["past_due", "grace"],
+  ])("leaves a %s subscription's entitlement to its status", (status, entitlement) => {
+    const snapshot = snapshotOf(translate({ status, cancel_at: PERIOD_END }));
+
+    expect(snapshot.entitlement).toBe(entitlement);
+  });
 });
 
 describe("keeping test and live worlds apart", () => {
