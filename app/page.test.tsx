@@ -668,3 +668,91 @@ describe("a Public Beta signup that could not be taken", () => {
     await expect(tree({ signup: "full" })).rejects.toThrow("redirect(/dashboard)");
   });
 });
+
+/**
+ * What signing in with Google shares, said before the Google screen.
+ *
+ * **Every sentence here is a claim about the implementation.** The provider is
+ * Auth.js's stock Google provider with no extra scope, no adapter and no token
+ * stored; the account row keeps the Google id, email, name and image URL —
+ * the same four the privacy notice lists. A change to any of those makes this
+ * panel wrong, and the panel is read before anything can be checked.
+ */
+describe("what signing in with Google shares", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("says what is received and what is not, in Japanese", async () => {
+    const page = await flat();
+
+    expect(page).toContain("Googleログインについて");
+    expect(page).toContain(
+      "取得する情報は、メールアドレス・表示名・プロフィール画像URL・ユーザー識別IDなど、本人確認に必要な基本情報です。Gmailの内容やGoogleドライブのファイル、パスワードにはアクセスしません。",
+    );
+  });
+
+  it("says the same in English", async () => {
+    const page = await textIn({ lang: "en" });
+
+    expect(page).toContain("About Google sign-in");
+    expect(page).toContain(
+      "We receive basic account information needed to identify you, such as your email address, display name, profile picture URL, and user ID. We do not access your Gmail messages, Google Drive files, or password.",
+    );
+  });
+
+  it("sits under the sign-in button, before anything else on the page", async () => {
+    const html = await render();
+    const button = html.indexOf("Googleでログイン");
+    const panel = html.indexOf("data-signin-info");
+
+    expect(button).toBeGreaterThan(-1);
+    expect(panel).toBeGreaterThan(button);
+    expect(panel).toBeLessThan(html.indexOf('id="use-cases-heading"'));
+  });
+
+  it("links the privacy policy from the panel, keeping the language", async () => {
+    const panelOf = (html: string) =>
+      html.slice(html.indexOf("data-signin-info"), html.indexOf("</section>", html.indexOf("data-signin-info")));
+
+    expect(panelOf(await render())).toContain('href="/privacy"');
+    expect(panelOf(await render())).toContain("プライバシーポリシーを見る");
+
+    const en = renderToStaticMarkup(await Home({ searchParams: Promise.resolve({ lang: "en" }) }));
+    expect(panelOf(en)).toContain('href="/privacy?lang=en"');
+    expect(panelOf(en)).toContain("Read the Privacy Policy");
+  });
+
+  it.each([
+    ["signups are open", { mode: "public-beta", enabled: "true" }],
+    ["signups are stopped", { mode: "public-beta", enabled: "false" }],
+    ["the beta is invitation-only", { mode: "", enabled: "" }],
+  ])("is shown once when %s", async (_name, { mode, enabled }) => {
+    vi.stubEnv("AUTH_ACCESS_MODE", mode);
+    vi.stubEnv("PUBLIC_BETA_SIGNUP_ENABLED", enabled);
+    vi.stubEnv("PUBLIC_BETA_SIGNUP_LIMIT", "10");
+    const html = await render();
+
+    expect(html.match(/data-signin-info/g)?.length).toBe(1);
+    expect(html.match(/Googleログインについて/g)?.length).toBe(1);
+  });
+
+  it("is shown beside a refused-signup notice too", async () => {
+    expect(await flat({ signup: "full" })).toContain("Googleログインについて");
+  });
+
+  /** An explanation, not a hurdle: nothing to tick, open or agree to. */
+  it("adds no checkbox, dialog or second step to signing in", async () => {
+    const html = await render();
+
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain("<dialog");
+    expect(html.match(/<form/g)?.length).toBe(1);
+  });
+
+  it("does not repeat the free-signup answer", async () => {
+    const page = await flat();
+
+    expect(page.match(/かかりません。登録しただけでは/g)?.length).toBe(1);
+  });
+});

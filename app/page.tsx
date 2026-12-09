@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
@@ -193,6 +194,28 @@ export default async function Home({
           <p className="mt-1 max-w-xl text-balance text-sm text-muted-foreground">
             {t(language, "landing.cta.trial")}
           </p>
+
+          {/* **Read before the Google screen, not after it.** What Koqentra
+              receives is stated where the decision to sign in is made; the
+              policy it summarises is one click away. Informational, so it
+              borrows the purchase note's quiet panel rather than a warning. */}
+          <section
+            aria-labelledby="signin-info-heading"
+            className="mt-6 w-full max-w-xl rounded-lg border border-border bg-muted/40 px-4 py-3 text-left text-sm"
+            data-signin-info
+          >
+            <h2 id="signin-info-heading" className="flex items-center gap-2 font-medium">
+              <ShieldCheck aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              {t(language, "landing.signinInfo.heading")}
+            </h2>
+            <p className="mt-1 text-muted-foreground">{t(language, "landing.signinInfo.body")}</p>
+            <Link
+              href={`/privacy${legalQuery}`}
+              className="mt-2 inline-block underline underline-offset-4"
+            >
+              {t(language, "landing.signinInfo.privacy")}
+            </Link>
+          </section>
         </section>
 
         <section aria-labelledby="use-cases-heading" className="mt-20">
