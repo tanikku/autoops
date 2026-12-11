@@ -810,12 +810,14 @@ export const ja: Record<TranslationKey, string> = {
   "trial.expired.retained":
     "Worker、履歴、設定はそのまま保存されています。削除されたものはありません。料金は発生していません。",
   "trial.preStart.explanation":
-    "最初の Worker を「有効」にすると、14日間の無料トライアルが始まります。",
+    "最初の Worker を「有効」にすると、14日間の無料トライアルが始まります。トライアル終了後に自動で料金が発生することはありません。",
   "trial.preStart.carryIn":
     "これまでに使った AI処理 {used}回 は、トライアル開始時に引き継がれます（{used}/{limit} から開始）。",
 
   "worker.action.createdWithTrial":
     "Worker「{name}」を作成しました。トライアルを開始しました。",
+  "worker.action.firstCheck":
+    "最初の確認（基準の記録）は {at} の予定です。変化の検知は2回目の確認からです。",
   "worker.action.savedWithTrial":
     "Worker「{name}」を保存しました。トライアルを開始しました。",
 
@@ -1093,7 +1095,7 @@ export const ja: Record<TranslationKey, string> = {
   "quick.heading": "かんたんWeb監視",
   "quick.description": "繰り返し確認する作業を、Koqentraに任せましょう。",
   "quick.field.url": "監視したいページのURL",
-  "quick.field.condition": "どんなときに知らせてほしいですか？",
+  "quick.field.condition": "どんな変化を見つけたいですか？",
   "quick.examples.label": "入力例",
   "quick.example.restock": "この商品のブラックが再入荷したら",
   "quick.example.price": "価格が5,000円以下になったら",
@@ -1107,8 +1109,13 @@ export const ja: Record<TranslationKey, string> = {
   "quick.defaultName": "{hostname} の監視",
   "quick.instruction": "監視条件に関係するページの変化を簡潔に報告してください。",
   "quick.emailNote": "メール通知をONにしない場合、メールは届きません。結果はKoqentraの画面で確認できます。ONにした場合も、ご利用のプランのメール通知の条件に従います。",
-  "quick.firstRun": "最初の確認でページの内容を記録します。その後、ページの変化をAIが判定します。",
+  "quick.firstRun": "最初の確認でページの内容を基準として記録します。変化の検知は2回目の確認から始まり、AIが判定します。",
   "quick.firstRunNote": "すでに条件を満たしている場合でも、初回の確認では通知されません。",
+  "quick.firstRunManual": "作成後に「実行」を押すと、予定を待たずに確認を始められます。手動実行の利用枠を1回使い、利用状況によっては実行できない場合があります。",
+  "quick.email.off": "メール通知：オフ",
+  "quick.email.offNote": "監視結果は画面で確認できます。",
+  "quick.email.on": "メール通知：オン",
+  "quick.email.onNote": "ご利用のプランのメール通知の条件に従って送信します。",
   "quick.start": "監視を開始",
   "template.common.start": "この監視を開始する",
   "template.common.saveDraft": "下書き保存",

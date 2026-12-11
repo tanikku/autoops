@@ -2805,6 +2805,53 @@ describe("createRoutineAction — a Quick Web Monitoring submission", () => {
     );
   });
 
+  describe("what the answer says about the first check", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // 10:30 in Tokyo, so the slot after it is 15:00.
+      vi.setSystemTime(new Date("2026-08-04T01:30:00.000Z"));
+      mocks.getUserLanguage.mockResolvedValue("ja");
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const FIRST_CHECK =
+      "最初の確認（基準の記録）は 2026-08-04 15:00 Asia/Tokyo の予定です。変化の検知は2回目の確認からです。";
+
+    it("names the slot that was saved, after the trial sentence", async () => {
+      const result = await createRoutineAction(null, quick());
+
+      expect(saved().nextRunAt).toEqual(new Date("2026-08-04T06:00:00.000Z"));
+      expect(result?.message).toBe(
+        `Worker「shop.example.com の監視」を作成しました。トライアルを開始しました。 ${FIRST_CHECK}`,
+      );
+    });
+
+    it("is in English too", async () => {
+      mocks.getUserLanguage.mockResolvedValue("en");
+
+      const result = await createRoutineAction(null, quick());
+
+      expect(result?.message).toContain("Your trial has started. The first check");
+      expect(result?.message).toContain("scheduled for 2026-08-04 15:00 Asia/Tokyo.");
+    });
+
+    it.each([
+      ["a draft", { status: "draft" }],
+      ["a worker with no slot", { frequency: "manual" }],
+      ["a worker that watches no page", { kind: "prompt" }],
+    ])("promises no check for %s", async (_what, overrides) => {
+      const result = await createRoutineAction(null, quick(overrides as Record<string, string>));
+
+      expect(result?.status).toBe("success");
+      expect(result?.message).toContain("を作成しました。");
+      expect(result?.message).not.toContain("最初の確認");
+      expect(result?.message).not.toContain("null");
+    });
+  });
+
   it("a name the person gives is the one saved", async () => {
     await createRoutineAction(null, quick({ name: "Black mug" }));
 

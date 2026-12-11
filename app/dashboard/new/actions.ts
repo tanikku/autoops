@@ -35,7 +35,7 @@ import {
 } from "@/lib/usage/ai-allowance";
 import { recordAIExecution, recordAIFailure } from "@/lib/usage/record";
 import { getUserLanguage, getUserTimezone } from "@/lib/users";
-import { datePartsIn } from "@/lib/datetime";
+import { datePartsIn, formatDateTime } from "@/lib/datetime";
 import {
   compileWatchTemplate,
   isWatchTemplateId,
@@ -589,11 +589,22 @@ async function createWorker(
   // to survive in the URL.
   // **The name is the owner's and is placed, not glued.** It goes into the
   // sentence exactly as it was typed, in whichever language it was written.
+  const created = trialStarted
+    ? t(language, "worker.action.createdWithTrial", { name: input.name })
+    : t(language, "worker.action.created", { name: input.name });
+
+  // **Only where a check is actually coming.** A draft is stored with a slot
+  // too, and nothing will run it.
+  const firstCheck =
+    kind === "website" && status === "active" && routine.nextRunAt
+      ? t(language, "worker.action.firstCheck", {
+          at: formatDateTime(routine.nextRunAt, timezone),
+        })
+      : null;
+
   return {
     status: "success",
-    message: trialStarted
-      ? t(language, "worker.action.createdWithTrial", { name: input.name })
-      : t(language, "worker.action.created", { name: input.name }),
+    message: firstCheck === null ? created : `${created} ${firstCheck}`,
   };
 }
 

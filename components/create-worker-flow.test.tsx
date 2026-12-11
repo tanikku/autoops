@@ -422,7 +422,7 @@ describe("quick web monitoring", () => {
     expect(el(html, "quick-targetCondition")).toContain("required");
     expect(el(html, "quick-targetCondition")).toContain('maxLength="1000"');
     expect(html).toContain("監視したいページのURL");
-    expect(html).toContain("どんなときに知らせてほしいですか？");
+    expect(html).toContain("どんな変化を見つけたいですか？");
   });
 
   it("sends a website worker with the fixed instruction, and no name until one is given", () => {
@@ -476,7 +476,7 @@ describe("quick web monitoring", () => {
 
   it("says the first check only records the page, before the buttons", () => {
     const html = render();
-    const note = html.indexOf("最初の確認でページの内容を記録します。その後、ページの変化をAIが判定します。");
+    const note = html.indexOf("最初の確認でページの内容を基準として記録します。変化の検知は2回目の確認から始まり、AIが判定します。");
 
     expect(note).toBeGreaterThan(-1);
     expect(html).toContain("すでに条件を満たしている場合でも、初回の確認では通知されません。");
@@ -493,6 +493,35 @@ describe("quick web monitoring", () => {
     expect(quick.indexOf('value="draft"')).toBeLessThan(quick.indexOf('value="active"'));
     expect(quick).toContain("監視を開始");
     expect(quick).toContain("下書き保存");
+  });
+
+  it.each(["ja", "en"])("says a manual run is possible, what it spends, and that it may not be, in %s", (language) => {
+    expect(render(null, language)).toContain(t(language, "quick.firstRunManual"));
+    expect(t("ja", "quick.firstRunManual")).toContain("利用枠を1回使い");
+    expect(t("ja", "quick.firstRunManual")).toContain("実行できない場合があります");
+  });
+
+  /**
+   * Both sentences are in the page and the checkbox chooses between them, so
+   * what is checked here is which one is hidden until it is ticked.
+   */
+  it.each([
+    ["ja", "メール通知：オフ", "監視結果は画面で確認できます。", "メール通知：オン"],
+    ["en", "Email notifications: Off", "You can see the results on screen.", "Email notifications: On"],
+  ])("sums up the email setting by the buttons, off until ticked, in %s", (language, off, offNote, on) => {
+    const html = render(null, language);
+    const start = html.indexOf("data-quick-email-summary");
+    const summary = html.slice(start, html.indexOf('value="draft"', start));
+    const [offLine, onLine] = summary.split("<p ").slice(1);
+    const ticked = "group-has-[#emailNotificationsEnabled:checked]/quick";
+
+    expect(start).toBeGreaterThan(html.indexOf('id="emailNotificationsEnabled"'));
+    expect(offLine).toContain(off);
+    expect(offLine).toContain(offNote);
+    expect(offLine).toContain(`class="${ticked}:hidden"`);
+    expect(onLine).toContain(on);
+    expect(onLine).toContain(`class="hidden ${ticked}:block"`);
+    expect(html).toContain("group/quick");
   });
 
   it("puts the trial note before the start button, once", () => {

@@ -103,6 +103,30 @@ describe("hire worker page", () => {
   });
 });
 
+/** When the trial starts, and that its end charges nothing — only before one. */
+describe("the trial note", () => {
+  it.each([
+    [
+      "ja",
+      "最初の Worker を「有効」にすると、14日間の無料トライアルが始まります。トライアル終了後に自動で料金が発生することはありません。",
+    ],
+    [
+      "en",
+      "Your 14-day free trial starts when you activate your first Worker. You will not be automatically charged when the trial ends.",
+    ],
+  ])("is said to an account that has had no trial, in %s", async (language, note) => {
+    mocks.getUserLanguage.mockResolvedValue(language);
+
+    expect(passedProp(await NewRoutinePage(), "trialNote")).toBe(note);
+  });
+
+  it.each(["hidden", "expired"])("is not said when the trial view is %s", async (kind) => {
+    mocks.getTrialUsageView.mockResolvedValue({ kind });
+
+    expect(passedProp(await NewRoutinePage(), "trialNote") ?? null).toBeNull();
+  });
+});
+
 /**
  * The form has to be told which language it is written in, for the same reason
  * it has to be told the zone: it is a client component, and both live on the

@@ -153,7 +153,7 @@ export function QuickWatchForm({
           setAttempt((count) => count + 1);
           formAction(formData);
         }}
-        className="mt-5 flex flex-col gap-5"
+        className="group/quick mt-5 flex flex-col gap-5"
       >
         <input type="hidden" name="kind" value="website" />
         <input type="hidden" name="prompt" value={t(language, "quick.instruction")} />
@@ -304,10 +304,24 @@ export function QuickWatchForm({
         <div className="grid gap-1 rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground" data-quick-first-run>
           <p>{t(language, "quick.firstRun")}</p>
           <p>{t(language, "quick.firstRunNote")}</p>
+          <p>{t(language, "quick.firstRunManual")}</p>
         </div>
 
         <FieldError id="quick-status-error" message={errors.status} />
         {trialNote ? <p className="text-sm text-muted-foreground">{trialNote}</p> : null}
+        {/* **The checkbox is the state; CSS reads it.** A copy in React could
+            disagree with what the form is about to submit. */}
+        <div className="text-sm" data-quick-email-summary>
+          <p className="group-has-[#emailNotificationsEnabled:checked]/quick:hidden">
+            <span className="font-medium">{t(language, "quick.email.off")}</span>{" "}
+            <span className="text-muted-foreground">{t(language, "quick.email.offNote")}</span>
+          </p>
+          <p className="hidden group-has-[#emailNotificationsEnabled:checked]/quick:block">
+            <span className="font-medium">{t(language, "quick.email.on")}</span>{" "}
+            <span className="text-muted-foreground">{t(language, "quick.email.onNote")}</span>
+          </p>
+        </div>
+
         <SubmitButtons language={language} />
       </form>
     </section>

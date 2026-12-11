@@ -1454,7 +1454,7 @@ Notes for the report:
    * control that does it.
    */
   "trial.preStart.explanation":
-    "Your 14-day free trial starts when you activate your first Worker.",
+    "Your 14-day free trial starts when you activate your first Worker. You will not be automatically charged when the trial ends.",
   "trial.preStart.carryIn":
     "Your {used} previous AI processing uses will carry into the trial ({used}/{limit} at start).",
 
@@ -1468,6 +1468,9 @@ Notes for the report:
    */
   "worker.action.createdWithTrial":
     "Worker \"{name}\" created. Your trial has started.",
+  /** After either sentence above, for an active website worker with a slot. */
+  "worker.action.firstCheck":
+    "The first check (recording the baseline) is scheduled for {at}. Changes are detected from the second check.",
   "worker.action.savedWithTrial": "Worker \"{name}\" saved. Your trial has started.",
 
   /**
@@ -1865,7 +1868,7 @@ Notes for the report:
   "quick.heading": "Quick Web Monitoring",
   "quick.description": "Leave the checking you keep repeating to Koqentra.",
   "quick.field.url": "URL of the page to watch",
-  "quick.field.condition": "When should we let you know?",
+  "quick.field.condition": "What changes would you like to detect?",
   "quick.examples.label": "Examples",
   "quick.example.restock": "When this product is back in stock in black",
   "quick.example.price": "When the price is 5,000 yen or less",
@@ -1879,8 +1882,13 @@ Notes for the report:
   "quick.defaultName": "Monitor {hostname}",
   "quick.instruction": "Briefly report page changes relevant to the monitoring condition.",
   "quick.emailNote": "Unless you turn email notifications on, no email is sent; you can see the results in Koqentra. When on, your plan's email notification rules apply.",
-  "quick.firstRun": "The first check records the page as it is. After that, AI judges the changes to the page.",
+  "quick.firstRun": "The first check records the page as the baseline. Changes are detected from the second check, and AI judges them.",
   "quick.firstRunNote": "Even if the condition is already met, the first check sends no notification.",
+  "quick.firstRunManual": "After creating it, press Run to start a check without waiting for the schedule. This uses one manual run from your allowance and may not be available in some cases.",
+  "quick.email.off": "Email notifications: Off",
+  "quick.email.offNote": "You can see the results on screen.",
+  "quick.email.on": "Email notifications: On",
+  "quick.email.onNote": "Emails are sent according to your plan's email notification rules.",
   "quick.start": "Start monitoring",
   "template.common.start": "Start watching",
   "template.common.saveDraft": "Save as draft",
