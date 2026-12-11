@@ -162,6 +162,32 @@ describe("the Creator preferences section", () => {
 });
 
 /**
+ * **Where Creator is reached from now** (Phase 4-A-4). It left the bar and the
+ * home page; this is a plain link to its unchanged route, below the account's
+ * own settings.
+ */
+describe("other features", () => {
+  it.each([
+    ["en", "Other features", "Open Creator"],
+    ["ja", "その他の機能", "Creatorを開く"],
+  ] as const)("links to Creator in %s", async (language, heading, label) => {
+    mocks.getUserLanguage.mockResolvedValue(language);
+    const html = await render();
+
+    expect(html).toContain(heading);
+    expect(html).toMatch(new RegExp(`<a [^>]*href="/creator"[^>]*>${label}</a>`));
+  });
+
+  it("sits after the Creator preferences", async () => {
+    const html = await render();
+
+    expect(html.indexOf('href="/creator"')).toBeGreaterThan(
+      html.indexOf('id="creator-preferences"'),
+    );
+  });
+});
+
+/**
  * What a browser tab and a search result say this screen is.
  *
  * **The document declares a language and the title has to be in it.** The root

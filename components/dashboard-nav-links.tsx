@@ -7,6 +7,10 @@ import { Button } from "@/components/ui/button";
 /**
  * The three links in the bar, and which of them the reader is standing on.
  *
+ * **Creator is not among them.** Its new development is frozen, and it is
+ * reached from Settings; `/creator` itself still works and still renders this
+ * bar — standing there, no link here is current, because none of them is it.
+ *
  * **A client component for one reason: the bar has to know its own route.**
  * `DashboardNav` around it stays on the server, where the session, the language
  * and the sign-out action belong; nothing about who is signed in crosses into
@@ -28,7 +32,6 @@ import { Button } from "@/components/ui/button";
  */
 
 /** Where each link goes, and the section it stands for. */
-const CREATOR_ROOT = "/creator";
 const WORKERS_ROOT = "/dashboard/workers";
 const PLANS_ROOT = "/dashboard/billing";
 const SETTINGS_ROOT = "/dashboard/settings";
@@ -39,8 +42,8 @@ const SETTINGS_ROOT = "/dashboard/settings";
  * **Home is not in the bar.** It is what the logo goes to and what signing in
  * lands on, so a fifth link would be a second way to the place somebody is
  * already standing. Standing on it, therefore, no feature link is current — and
- * that is a claim worth making rather than a gap: the reader is not in Creator,
- * or Workers, or Plans, or Settings.
+ * that is a claim worth making rather than a gap: the reader is not in Workers,
+ * or Plans, or Settings.
  */
 const HOME = "/dashboard";
 
@@ -54,13 +57,13 @@ const HOME = "/dashboard";
  */
 const WORKERS_ALSO = ["/dashboard/new", "/dashboard/runs"] as const;
 
-type NavSection = "creator" | "workers" | "plans" | "settings";
+type NavSection = "workers" | "plans" | "settings";
 
 /**
  * Whether a path is this section's own, on a segment boundary.
  *
- * **`startsWith` alone is the bug this avoids.** `/creatorish` begins with
- * `/creator` and is not Creator; `/dashboardish` is not Workers. A path belongs
+ * **`startsWith` alone is the bug this avoids.** `/dashboard/workersish`
+ * begins with `/dashboard/workers` and is not Workers. A path belongs
  * to a root when it *is* that root or continues past a `/`, which is where a
  * route segment actually ends.
  */
@@ -100,12 +103,9 @@ function currentSection(pathname: string): NavSection | null {
     return "workers";
   }
 
-  if (isWithin(pathname, CREATOR_ROOT)) {
-    return "creator";
-  }
-
-  // A route the bar does not cover — the landing page, the privacy notice, or
-  // something added later. None of these four is where the reader is.
+  // A route the bar does not cover — Creator, the landing page, the privacy
+  // notice, or something added later. None of these three is where the reader
+  // is.
   return null;
 }
 
@@ -113,8 +113,8 @@ function currentSection(pathname: string): NavSection | null {
  * What to claim about a link, if anything.
  *
  * **`page` and `location` are different claims and both are needed here.**
- * These links point at section roots, so on `/creator` the Creator link really
- * is the current page — but on `/creator/new` it is not; it is the section the
+ * These links point at section roots, so on `/dashboard/workers` the link
+ * really is the current page — but on `/dashboard/workers/abc` it is not; it is the section the
  * current page sits in, which is what `location` says. Calling the second one
  * `page` would tell a screen reader the reader is somewhere they are not.
  */
@@ -132,12 +132,10 @@ function ariaCurrent(
 }
 
 export function DashboardNavLinks({
-  creatorLabel,
   workersLabel,
   plansLabel,
   settingsLabel,
 }: {
-  creatorLabel: string;
   workersLabel: string;
   plansLabel: string;
   settingsLabel: string;
@@ -148,19 +146,17 @@ export function DashboardNavLinks({
   const here = typeof pathname === "string" ? pathname : "";
   const current = currentSection(here);
 
-  // **Plans sits after the two the product is about and before Settings.** It is
-  // something a reader goes to once and then rarely; putting it ahead of Workers
-  // would make the bar lead with money. Home is not among them: the logo goes
-  // there, and a link beside these four would be a second way to the same place.
+  // **Plans sits after the list and before Settings.** Putting it first would
+  // make the bar lead with money. Home is not among them: the logo goes there,
+  // and a link beside these three would be a second way to the same place.
   const links = [
-    { section: "creator", root: CREATOR_ROOT, label: creatorLabel },
     { section: "workers", root: WORKERS_ROOT, label: workersLabel },
     { section: "plans", root: PLANS_ROOT, label: plansLabel },
     { section: "settings", root: SETTINGS_ROOT, label: settingsLabel },
   ] as const;
 
   return (
-    /* **The wrapping is the mobile fix and stays exactly as it was.** Four
+    /* **The wrapping is the mobile fix and stays exactly as it was.** The
        links, an account name and a sign out do not fit on a 375px row, so the
        links take a row of their own below `sm` and rejoin above it. */
     <nav className="order-last flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto sm:flex-nowrap">

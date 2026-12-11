@@ -44,6 +44,11 @@ export const en = {
    * cannot buy yet.
    */
   "nav.plans": "Plans",
+  /**
+   * The list behind the bar's first link. **Not "Monitors"**: it also holds
+   * workers that are not web monitoring, so the label names both.
+   */
+  "nav.workList": "Monitors and tasks",
   "nav.signOut": "Sign out",
   /** Stands in for a name the provider did not give us. */
   "nav.signedIn": "Signed in",
@@ -64,11 +69,12 @@ export const en = {
   "dashboard.home.title": "Home",
   "dashboard.home.welcome": "Welcome back",
   "dashboard.home.subtitle":
-    "Start or check your Koqentra work from here.",
-  "dashboard.home.openCreator": "Open Creator",
-  "dashboard.home.createWorker": "Create a Worker",
-  "dashboard.home.overview": "Overview",
-  "dashboard.home.activeWorkers": "Workers active at once",
+    "Let Koqentra keep an eye on the pages you care about.",
+  "dashboard.home.startWatch": "Start a new watch",
+  "dashboard.home.viewList": "View monitors and tasks",
+  "dashboard.home.overview": "Usage",
+  /** Counts every active worker, not only web monitoring — hence "tasks". */
+  "dashboard.home.activeWorkers": "Active tasks",
   "dashboard.home.aiRuns": "AI processing",
   "dashboard.home.currentUsagePeriod": "Current usage period",
   "dashboard.home.currentPlan": "Current plan",
@@ -78,7 +84,22 @@ export const en = {
    * defect the plans page was fixed for.
    */
   "dashboard.home.noPlan": "No plan",
-  "dashboard.home.recentActivity": "Recent activity",
+  "dashboard.home.viewPlans": "View plans",
+  "dashboard.home.useCases.heading": "What would you like to watch?",
+  "dashboard.home.useCases.hotel.title": "Hotel availability",
+  "dashboard.home.useCases.hotel.description": "Check rooms for the dates you want",
+  "dashboard.home.useCases.restock.title": "Back in stock",
+  "dashboard.home.useCases.restock.description": "Check stock of an item you want",
+  "dashboard.home.useCases.price.title": "Price changes",
+  "dashboard.home.useCases.price.description": "Check the price of an item you care about",
+  "dashboard.home.useCases.careers.title": "Jobs and openings",
+  "dashboard.home.useCases.careers.description": "Check for new openings",
+  "dashboard.home.useCases.municipal.title": "Grants and local government",
+  "dashboard.home.useCases.municipal.description": "Check for new announcements",
+  "dashboard.home.useCases.other.title": "Any other web page",
+  "dashboard.home.useCases.other.description": "Check for changes related to your condition",
+  "dashboard.home.recentActivity": "Recent results",
+  "dashboard.home.runDetails": "Details",
   "dashboard.home.noRuns": "No runs yet.",
   "dashboard.home.emailSelectionNeeded":
     "On Lite, choose one worker to send email notifications. No worker is chosen yet, so no email is being sent. Open the worker you want, switch email notifications on and save to choose it.",
@@ -1392,6 +1413,10 @@ Notes for the report:
    * is short on purpose: whoever reads the mailbox needs to know which product
    * it is about, and the person writing needs the room.
    */
+  "settings.otherFeatures.title": "Other features",
+  "settings.otherFeatures.description":
+    "Earlier features are still available from here.",
+  "settings.otherFeatures.openCreator": "Open Creator",
   "settings.support.title": "Support",
   "settings.support.description":
     "Koqentra is in Closed Beta. If something is not working the way you expected, or you are not sure whether it is working at all, write to us — that is what the beta is for.",

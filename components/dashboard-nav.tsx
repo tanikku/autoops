@@ -31,7 +31,7 @@ export async function DashboardNav() {
 
   return (
     <header className="border-b border-border">
-      {/* **Four links no longer fit beside an account name on a phone.**
+      {/* **Three links and an account name do not fit beside an account name on a phone.**
           Rather than hiding anything, the bar wraps: the brand and the account
           controls keep the first row, and the links drop to a second one below
           360px-ish. `order-last w-full` does that on small screens and is
@@ -49,10 +49,14 @@ export async function DashboardNav() {
           Koqentra
         </Link>
 
-        {/* **Creator first, because that is what the product opens on.** The
+        {/* **Web monitoring first, and Creator not in the bar at all.** The
             order is the whole of the hierarchy here — no link is styled as
-            primary — so putting Creator ahead of Workers is what says which one
-            Koqentra is about.
+            primary. Creator's new development is frozen and it is reached from
+            Settings ("Other features"); its routes and access are unchanged.
+
+            **"Monitors and tasks", not "Monitors".** The list behind the link
+            also holds workers that are not web monitoring, and a label that
+            called all of them monitors would describe a page it is not.
 
             **The links are a client component, and only the links.** They need
             the pathname to say which section the reader is standing on, and
@@ -66,8 +70,7 @@ export async function DashboardNav() {
             of every signed-in page, to render three labels. The lookup happens
             here, where it already happens for sign out. */}
         <DashboardNavLinks
-          creatorLabel={t(language, "nav.creator")}
-          workersLabel={t(language, "nav.workers")}
+          workersLabel={t(language, "nav.workList")}
           plansLabel={t(language, "nav.plans")}
           settingsLabel={t(language, "nav.settings")}
         />

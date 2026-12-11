@@ -11,10 +11,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * accurate and silent. What is checked here is the part that was missing: the
  * route, and only then a claim.
  *
- * **Two claims, not one.** These links point at section roots. On `/creator`
- * the Creator link is genuinely the current page; on `/creator/new` it is not —
- * it is the section the current page sits inside, which is what `location`
- * says. The distinction is the whole reason this file is long.
+ * **Two claims, not one.** These links point at section roots. On
+ * `/dashboard/workers` that link is genuinely the current page; on
+ * `/dashboard/workers/abc` it is not — it is the section the current page sits
+ * inside, which is what `location` says.
+ *
+ * **Creator is no longer in the bar** (Phase 4-A-4). Its routes still render
+ * the bar, and standing on them no link is current — none of the three is it.
  */
 
 const mocks = vi.hoisted(() => ({ usePathname: vi.fn() }));
@@ -32,7 +35,6 @@ const { DashboardNavLinks } = await import("@/components/dashboard-nav-links");
  * accidentally start asserting on the dictionary.
  */
 const LABELS = {
-  creatorLabel: "CREATOR-LABEL",
   workersLabel: "WORKERS-LABEL",
   plansLabel: "PLANS-LABEL",
   settingsLabel: "SETTINGS-LABEL",
@@ -46,7 +48,6 @@ const render = (
 
   return renderToStaticMarkup(
     <DashboardNavLinks
-      creatorLabel={labels.creatorLabel}
       workersLabel={labels.workersLabel}
       plansLabel={labels.plansLabel}
       settingsLabel={labels.settingsLabel}
@@ -82,7 +83,6 @@ beforeEach(() => {
 
 describe("standing on a section's own page", () => {
   it.each([
-    ["Creator", CREATOR],
     ["Workers", WORKERS],
     ["Plans", PLANS],
     ["Settings", SETTINGS],
@@ -96,13 +96,6 @@ describe("standing somewhere inside a section", () => {
    * The link is not this page — it is the section this page is in. Saying
    * `page` here would tell a reader they are somewhere they are not.
    */
-  it.each([
-    "/creator/new",
-    "/creator/history",
-  ])("says Creator is the location for %s", (pathname) => {
-    expect(claim(render(pathname), CREATOR)).toBe("location");
-  });
-
   /**
    * **Two of these do not live under the Workers root, and are still Workers.**
    * Hiring a worker is `/dashboard/new` and a run's detail is `/dashboard/runs/…`;
@@ -177,7 +170,7 @@ describe("standing on the home screen", () => {
     expect(render(HOME)).not.toContain("aria-current");
   });
 
-  it.each([CREATOR, WORKERS, PLANS, SETTINGS])(
+  it.each([WORKERS, PLANS, SETTINGS])(
     "leaves %s silent",
     (root) => {
       expect(claim(render(HOME), root)).toBeNull();
@@ -197,7 +190,7 @@ describe("standing on the home screen", () => {
  */
 describe("paths that merely begin the same way", () => {
   it.each([
-    ["/creatorish", CREATOR],
+    ["/dashboard/workersish", WORKERS],
     ["/dashboardish", WORKERS],
     ["/dashboard/settingsish", SETTINGS],
   ])("claims nothing for %s", (pathname, root) => {
@@ -207,7 +200,7 @@ describe("paths that merely begin the same way", () => {
   it("does not let a look-alike fall through to the parent section", () => {
     const html = render("/dashboardish");
 
-    for (const root of [CREATOR, WORKERS, SETTINGS]) {
+    for (const root of [WORKERS, PLANS, SETTINGS]) {
       expect(claim(html, root)).toBeNull();
     }
   });
@@ -237,10 +230,26 @@ describe("routes the bar does not cover", () => {
   });
 });
 
+/**
+ * **Creator is reached from Settings now, not from the bar.** Its pages still
+ * carry the bar, and standing on them none of the three links is where the
+ * reader is.
+ */
+describe("Creator, which is not in the bar", () => {
+  it("offers no link to it", () => {
+    expect(render(WORKERS)).not.toContain(`href="${CREATOR}"`);
+  });
+
+  it.each([CREATOR, "/creator/new", "/creator/history"])(
+    "claims nothing on %s",
+    (pathname) => {
+      expect(render(pathname)).not.toContain("aria-current");
+    },
+  );
+});
+
 describe("never two at once", () => {
   it.each([
-    CREATOR,
-    "/creator/new",
     WORKERS,
     "/dashboard/new",
     "/dashboard/runs/run-1",
@@ -266,16 +275,14 @@ describe("never two at once", () => {
  * they go did not change.
  */
 describe("what the links still are", () => {
-  it("keeps the four destinations in order", () => {
-    const html = render(CREATOR);
+  it("keeps the three destinations in order", () => {
+    const html = render(WORKERS);
 
-    const creator = html.indexOf(`href="${CREATOR}"`);
     const workers = html.indexOf(`href="${WORKERS}"`);
     const plans = html.indexOf(`href="${PLANS}"`);
     const settings = html.indexOf(`href="${SETTINGS}"`);
 
-    expect(creator).toBeGreaterThan(-1);
-    expect(workers).toBeGreaterThan(creator);
+    expect(workers).toBeGreaterThan(-1);
     expect(plans).toBeGreaterThan(workers);
     expect(settings).toBeGreaterThan(plans);
   });
@@ -287,20 +294,16 @@ describe("what the links still are", () => {
    * resolved, and the server's own test is where the language is checked.
    */
   it("shows the labels it was given", () => {
-    const html = render(CREATOR);
+    const html = render(WORKERS);
 
-    expect(html).toContain("CREATOR-LABEL");
     expect(html).toContain("WORKERS-LABEL");
     expect(html).toContain("PLANS-LABEL");
     expect(html).toContain("SETTINGS-LABEL");
   });
 
   it("puts each label on its own destination", () => {
-    const html = render(CREATOR);
+    const html = render(WORKERS);
 
-    expect(html.indexOf("CREATOR-LABEL")).toBeLessThan(
-      html.indexOf("WORKERS-LABEL"),
-    );
     expect(html.indexOf("WORKERS-LABEL")).toBeLessThan(
       html.indexOf("PLANS-LABEL"),
     );
@@ -311,14 +314,14 @@ describe("what the links still are", () => {
 
   /** Japanese words are strings like any other; nothing here inspects them. */
   it("renders labels in any script unchanged", () => {
-    const html = render(CREATOR, {
-      creatorLabel: "クリエイター",
-      workersLabel: "ワーカー",
+    const html = render(WORKERS, {
+      workersLabel: "監視・作業一覧",
+      plansLabel: "プラン",
       settingsLabel: "設定",
     });
 
-    expect(html).toContain("クリエイター");
-    expect(html).toContain("ワーカー");
+    expect(html).toContain("監視・作業一覧");
+    expect(html).toContain("プラン");
     expect(html).toContain("設定");
   });
 
@@ -327,7 +330,7 @@ describe("what the links still are", () => {
    * wrapping came with them across the boundary.
    */
   it("keeps the wrapping the narrow screen needs", () => {
-    const html = render(CREATOR);
+    const html = render(WORKERS);
 
     expect(html).toContain("flex-wrap");
     expect(html).toContain("sm:flex-nowrap");
@@ -341,7 +344,7 @@ describe("what the links still are", () => {
    * holding something the server had no reason to hand it.
    */
   it("shows no account details", () => {
-    const html = render(CREATOR);
+    const html = render(WORKERS);
 
     expect(html).not.toContain("@");
   });
